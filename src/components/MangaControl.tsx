@@ -45,6 +45,7 @@ function MangaControl(props: Props) {
       <div className="menu-toggle-wrap" style={{ transform: readerSettings.menuOpen ? 'translateX(min(20rem, 85vw))' : 'translateX(0)' }}>
         <button ref={toggleRef} type="button" aria-label={readerSettings.menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={readerSettings.menuOpen} aria-controls="reader-menu"
           onClick={() => updateReaderSettings({ menuOpen: !readerSettings.menuOpen })}
+          onKeyDown={(e) => { if (e.key === 'Escape' && open && !document.querySelector('[role="dialog"]')) { e.stopPropagation(); closeMenu(); } }}
           className="menu-toggle p-2 rounded-full icon-btn">
           {readerSettings.menuOpen ? <LeftArrowIcon /> : <RightArrowIcon />}
         </button>
@@ -96,7 +97,7 @@ function MangaControl(props: Props) {
         </div>
         <div className="control">
           <span id="theme-select-label" className="menu-label">Colour Theme</span>
-          <Suspense fallback={<button type="button" className="dropdown flex w-full items-center gap-2 pr-8 text-left" aria-labelledby="theme-select-label"><span className="flex-1 truncate">{readerSettings.colourTheme}</span></button>}>
+          <Suspense fallback={<button type="button" className="dropdown flex w-full items-center gap-2 pr-8 text-left" aria-label={`Colour theme: ${readerSettings.colourTheme}`}><span className="flex-1 truncate">{readerSettings.colourTheme}</span></button>}>
             <ThemePicker id="theme-select" labelledBy="theme-select-label" fullWidth value={readerSettings.colourTheme} onChange={(name) => updateReaderSettings({ colourTheme: name })} />
           </Suspense>
         </div>

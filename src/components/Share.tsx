@@ -24,7 +24,7 @@ export default function Share() {
       <p className="text-sm text-muted">Anyone with this link lands on this exact page.</p>
       <div className="flex items-center gap-2">
         <input readOnly value={url} aria-label="Link to this page" onFocus={(e) => e.currentTarget.select()}
-          className="h-11 min-w-0 flex-1 rounded-xl border px-3 text-sm"
+          className="h-11 min-w-0 flex-1 rounded-xl border px-3 text-base"
           style={{ borderColor: 'var(--hairline)', background: 'var(--backgroundColour)', color: 'var(--textOnBackground)' }} />
         <button type="button" className="btn btn-accent flex-none" onClick={copy}>
           {state === 'copied' ? <CopyLinkSuccessIcon /> : <CopyLinkIcon />}

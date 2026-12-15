@@ -4,12 +4,12 @@ import { Helmet } from 'react-helmet-async';
 import ErrorState from 'components/ErrorState';
 import Reveal from 'components/Reveal';
 import { Title } from 'types/home.types';
-import { getTitleNames, getMetadata, getChapters } from 'utils/requests';
+import { getTitleNames, getMetadata, getChapters, clearRequestCache } from 'utils/requests';
 import { PLACEHOLDER_IMG } from 'config';
 import { loadProgress } from 'utils/storage';
 import Logo from 'assets/logo/logo.svg';
 
-type Card = Title & { chapters: number; latest: string };
+type Card = Title & { chapters: number; latest: string; labels: string[] };
 type State = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; groups: [string, Card[]][] };
 type Sort = 'title' | 'recent' | 'chapters';
 
@@ -18,7 +18,7 @@ export default function Home() {
   const [attempt, setAttempt] = useState(0);
   const [sort, setSort] = useState<Sort>('title');
   const [query, setQuery] = useState('');
-  const progress = loadProgress();
+  const progress = useMemo(() => loadProgress(), []);
   const load = useCallback(async (signal: AbortSignal) => {
     setState({ status: 'loading' });
     try {
@@ -29,14 +29,14 @@ export default function Home() {
           const m = await getMetadata(name, signal);
           return {
             title: m.title, image: m.cover_image || PLACEHOLDER_IMG, group: m.group || 'Other',
-            mangafile: name, chapters: chs.length, latest: chs.length ? chs[chs.length - 1].label : '',
+            mangafile: name, chapters: chs.length, latest: chs.length ? chs[chs.length - 1].label : '', labels: chs.map((c) => c.label),
           } as Card;
         } catch {
           // Metadata failure: keep a placeholder card so the title stays reachable.
           return {
             title: name.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
             image: PLACEHOLDER_IMG, group: 'Other', mangafile: name,
-            chapters: chs.length, latest: chs.length ? chs[chs.length - 1].label : '',
+            chapters: chs.length, latest: chs.length ? chs[chs.length - 1].label : '', labels: chs.map((c) => c.label),
           } as Card;
         }
       }));
@@ -74,7 +74,7 @@ export default function Home() {
       .filter(([, ts]) => ts.length > 0);
   }, [state, sort, progress, query]);
 
-  if (state.status === 'error') return <ErrorState message={state.message} onRetry={() => setAttempt((a) => a + 1)} />;
+  if (state.status === 'error') return <ErrorState message={state.message} onRetry={() => { clearRequestCache(); setAttempt((a) => a + 1); }} />;
   const total = state.status === 'ready' ? state.groups.reduce((n, [, ts]) => n + ts.length, 0) : 0;
   const reading = Object.keys(progress).length;
   const totalChapters = state.status === 'ready' ? state.groups.reduce((n, [, ts]) => n + ts.reduce((m, t) => m + t.chapters, 0), 0) : 0;
@@ -84,11 +84,25 @@ export default function Home() {
         <title>KaratsubaScans — Read Manga Online | Carrot Reader</title>
         <meta name="description" content="KaratsubaScans scanlations, free to read online in the Carrot manga reader. Girl's Last Tour, Mob Psycho 100 and more translated manga." />
         <link rel="canonical" href="https://karatsubascans.com/" />
+        <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+        <meta property="og:site_name" content="KaratsubaScans" />
+        <meta property="og:title" content="KaratsubaScans — Read Manga Online" />
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content="https://karatsubascans.com/" />
+        <meta property="og:locale" content="en_US" />
+        <meta property="og:description" content="Free scanlated manga chapters in the Carrot reader — Girl's Last Tour, Mob Psycho 100 and more." />
+        <meta property="og:image" content="https://karatsubascans.com/og.jpg" />
+        <meta property="og:image:alt" content="Carrot, the KaratsubaScans manga reader" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="KaratsubaScans — Read Manga Online" />
+        <meta name="twitter:description" content="Free scanlated manga chapters in the Carrot reader." />
+        <meta name="twitter:image" content="https://karatsubascans.com/og.jpg" />
+        <meta name="twitter:image:alt" content="Carrot, the KaratsubaScans manga reader" />
       </Helmet>
       <div className="nav-spacer" />
       {/* Hero */}
       <section className="panel-surface relative overflow-hidden rounded-cardlg mt-4 sm:mt-6 px-5 py-6 sm:px-10 sm:py-9"
-        style={{ background: 'linear-gradient(120deg, color-mix(in srgb, var(--accent) 22%, var(--panelBackgroundColour)), var(--panelBackgroundColour) 60%)', boxShadow: 'var(--shadow-md)' }}>
+        style={{ background: 'linear-gradient(120deg, color-mix(in srgb, var(--accent) 3%, var(--panelBackgroundColour)), var(--panelBackgroundColour) 60%)', boxShadow: 'var(--shadow-md)' }}>
         <p className="eyebrow">KaratsubaScans</p>
         <h1 className="heading mt-1" style={{ fontSize: 'clamp(1.65rem, 4.5vw, 2.6rem)' }}>
           Read your favourite<br />manga with ease<span style={{ color: 'var(--accent-text-on-panel)' }}>.</span>
@@ -148,8 +162,12 @@ export default function Home() {
             </Reveal>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5 py-4">
               {titles.map((item, i) => {
-                const p = progress[item.mangafile];
+                const rawP = progress[item.mangafile];
+                // Clamp saved progress to the chapters that exist now.
+                const p = rawP && item.chapters > 0
+                  ? { ...rawP, chapter: Math.min(rawP.chapter, item.chapters - 1) } : undefined;
                 const pct = p && item.chapters ? Math.min(100, Math.round(((p.chapter + 1) / item.chapters) * 100)) : 0;
+                const continueLabel = p ? (item.labels[p.chapter] ?? String(p.chapter + 1)) : '';
                 return (
                   <Reveal key={item.mangafile} delay={Math.min(i, 9) * 60}>
                     <article className="group relative overflow-hidden rounded-card bg-panelBackgroundColour"
@@ -163,7 +181,7 @@ export default function Home() {
                             className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out2 group-hover:scale-105 group-active:scale-[1.02]"
                             onError={(e) => { if (e.currentTarget.src !== window.location.origin + PLACEHOLDER_IMG) e.currentTarget.src = PLACEHOLDER_IMG; }} />
                           <span aria-hidden="true" className="card-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent" />
-                          <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/80 via-black/35 to-transparent" />
+                          <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-black/95 via-black/70 via-45% to-transparent" />
                           {item.latest && (
                             <span className="chip absolute right-2 top-2" style={{ background: 'rgb(0 0 0 / 0.55)', color: '#fff', borderColor: 'transparent', backdropFilter: 'blur(6px)' }}>
                               Latest ch. {item.latest}
@@ -181,10 +199,10 @@ export default function Home() {
                       {p && (
                         <>
                           <Link to={`/read/${item.mangafile}/${p.chapter + 1}/${p.page + 1}`}
-                            aria-label={`Continue ${item.title} chapter ${p.chapter + 1}`}
+                            aria-label={`Continue ${item.title} chapter ${continueLabel}`}
                             className="btn btn-accent absolute inset-x-3 bottom-3 min-h-11"
                             style={{ boxShadow: 'var(--shadow-accent)' }}>
-                            Continue ch. {p.chapter + 1}
+                            Continue ch. {continueLabel}
                           </Link>
                           <div className="absolute inset-x-0 bottom-0 h-1" style={{ background: 'rgb(0 0 0 / 0.35)' }}
                             role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${item.title} reading progress`}>

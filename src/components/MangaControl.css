@@ -1,4 +1,6 @@
 .menu {
+  /* Solid panel (not glass): text over arbitrary manga pages. */
+  background: var(--panelBackgroundColour);
   @apply w-80 max-w-[85vw];
   @apply flex flex-col p-5 gap-y-5;
   height: 100dvh;
@@ -39,7 +41,8 @@
 .control-title { @apply flex flex-row gap-x-2 content-center items-center; }
 .control { @apply flex flex-col gap-y-1.5; }
 .menu-toggle {
-  background: var(--glass);
+  color: var(--textOnPanel);
+  background: var(--panelBackgroundColour);
   backdrop-filter: blur(12px) saturate(1.4);
   -webkit-backdrop-filter: blur(12px) saturate(1.4);
   border: 1px solid var(--hairline);

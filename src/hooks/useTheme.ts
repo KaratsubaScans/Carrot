@@ -11,6 +11,22 @@ function parseHex(hex: string): Rgb {
 }
 const toHex = (rgb: Rgb) => '#' + rgb.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0')).join('');
 const blend = (a: Rgb, b: Rgb, t: number): Rgb => a.map((v, i) => v + (b[i] - v) * t) as Rgb;
+/** Blend hex `a` toward hex `b` by t (0..1). Exported for composite tests. */
+export function blendHex(a: string, b: string, t: number): string {
+  return toHex(blend(parseHex(a), parseHex(b), t));
+}
+/* Composite surface mixes used in CSS (index.css / Home / Manga).
+ * Kept here so the contrast test can verify text tokens against the
+ * actual composited surfaces, not just flat background/panel. */
+export const COMPOSITES = {
+  glassPanel: 0.97,        // --glass: panel 97% over whatever is behind
+  heroAccent: 0.03,        // home hero: accent 3% into panel
+  chipAccent: 0,        // .chip: solid panel (accent border only)
+  mangaHeroPanel: 0.95,    // manga hero gradient floor: panel >=95% over cover
+  bodyAccentTint: 0.03,    // body radial: accent 3% over background
+  bodyPanelTint: 0.12,     // body radial: panel 12% over background
+  optionFocusText: 0,   // theme option focus: outline only, bg stays solid panel
+} as const;
 
 function luminance(hex: string): number {
   const rgb = parseHex(hex).map((v) => v / 255)
@@ -40,6 +56,25 @@ export function correctContrast(colour: string, surface: string, target = 4.5): 
   return best;
 }
 
+/** Like correctContrast, but the result must reach `target` on EVERY
+ *  surface (composite glass/hero/chip surfaces, not just flat panel). */
+export function correctContrastMulti(colour: string, surfaces: string[], target = 4.5): string {
+  const minRatio = (c: string) => Math.min(...surfaces.map((s) => contrast(c, s)));
+  if (minRatio(colour) >= target) return colour;
+  const base = parseHex(colour);
+  const ends: Rgb[] = [[0, 0, 0], [255, 255, 255]];
+  let best = colour; let bestRatio = minRatio(colour);
+  for (const end of ends) {
+    for (let t = 0.005; t <= 1.0001; t += 0.005) {
+      const cand = toHex(blend(base, end, Math.min(t, 1)));
+      const ratio = minRatio(cand);
+      if (ratio > bestRatio) { best = cand; bestRatio = ratio; }
+      if (ratio >= target) return cand;
+    }
+  }
+  return best;
+}
+
 export interface ThemeTokens {
   background: string; panel: string;
   textOnBackground: string; textOnPanel: string;
@@ -56,21 +91,44 @@ export function themeTokens(name: string): ThemeTokens {
   const c = colourThemes[name] || colourThemes['Light'];
   const pick = (surface: string) =>
     contrast(c.primaryText, surface) >= contrast(c.secondaryText, surface) ? c.primaryText : c.secondaryText;
-  const textOnBackground = correctContrast(pick(c.background), c.background);
-  const textOnPanel = correctContrast(pick(c.panelBackground), c.panelBackground);
-  const muted = (text: string, surface: string) =>
-    correctContrast(toHex(blend(parseHex(text), parseHex(surface), 0.28)), surface);
+  // Composite surfaces text actually sits on (mirrors CSS mixes).
+  const ACCENT = '#f59e0b';
+  const hero = blendHex(c.panelBackground, ACCENT, COMPOSITES.heroAccent);
+  const panelSurfaces = [
+    c.panelBackground,
+    blendHex(c.background, c.panelBackground, COMPOSITES.glassPanel), // glass sits over bg; reader menu/toggle are solid panel
+    hero,
+    blendHex(c.panelBackground, ACCENT, COMPOSITES.chipAccent),
+    blendHex(hero, ACCENT, COMPOSITES.chipAccent),
+  ];
+  const bgSurfaces = [
+    c.background,
+    blendHex(c.background, ACCENT, COMPOSITES.bodyAccentTint),
+    blendHex(c.background, c.panelBackground, COMPOSITES.bodyPanelTint),
+  ];
+  const textOnBackground = correctContrastMulti(pick(c.background), bgSurfaces);
+  let textOnPanel = correctContrastMulti(pick(c.panelBackground), panelSurfaces);
+  // Option-focus bg is derived from the panel text colour; iterate to a
+  // fixed point so the derived surface matches the final token.
+  let panelSurfacesAll = panelSurfaces;
+  for (let i = 0; i < 3; i += 1) {
+    const optionFocus = blendHex(c.panelBackground, textOnPanel, COMPOSITES.optionFocusText);
+    panelSurfacesAll = [...panelSurfaces, optionFocus];
+    textOnPanel = correctContrastMulti(textOnPanel, panelSurfacesAll);
+  }
+  const muted = (text: string, surface: string, surfaces: string[]) =>
+    correctContrastMulti(toHex(blend(parseHex(text), parseHex(surface), 0.28)), surfaces);
   return {
     background: c.background,
     panel: c.panelBackground,
     textOnBackground,
     textOnPanel,
-    mutedOnBackground: muted(textOnBackground, c.background),
-    mutedOnPanel: muted(textOnPanel, c.panelBackground),
-    accentText: correctContrast('#d97706', c.background),
-    accentTextOnPanel: correctContrast('#d97706', c.panelBackground),
-    focus: correctContrast('#d97706', c.background, 3),
-    focusOnPanel: correctContrast('#d97706', c.panelBackground, 3),
+    mutedOnBackground: muted(textOnBackground, c.background, bgSurfaces),
+    mutedOnPanel: muted(textOnPanel, c.panelBackground, panelSurfacesAll),
+    accentText: correctContrastMulti('#d97706', bgSurfaces),
+    accentTextOnPanel: correctContrastMulti('#d97706', panelSurfacesAll),
+    focus: correctContrastMulti('#d97706', bgSurfaces, 3),
+    focusOnPanel: correctContrastMulti('#d97706', panelSurfacesAll, 3),
     colorScheme: luminance(c.background) < 0.18 ? 'dark' : 'light',
   };
 }
@@ -95,13 +153,32 @@ export function applyTheme(name: string): void {
   document.documentElement.style.colorScheme = t.colorScheme;
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', t.colorScheme);
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t.panel);
+  // Cache resolved vars for /theme-init.js pre-paint on the next load.
+  safeSet('carrotThemeTokens', JSON.stringify({
+    '--backgroundColour': t.background, '--panelBackgroundColour': t.panel,
+    '--textOnBackground': t.textOnBackground, '--textOnPanel': t.textOnPanel,
+    '--mutedOnBackground': t.mutedOnBackground, '--mutedOnPanel': t.mutedOnPanel,
+    '--accent-text': t.accentText, '--accent-text-on-panel': t.accentTextOnPanel,
+    '--focus-ring': t.focus, '--focus-ring-on-panel': t.focusOnPanel,
+    '--primaryColour': t.textOnBackground, '--secondaryColour': t.textOnBackground,
+    colorScheme: t.colorScheme,
+  }));
 }
 
 /* Single source of truth: module-level store shared by header + reader,
  * synced across tabs via the storage event. */
 let currentTheme: string = (() => {
   const saved = safeGet(StorageKey.carrotTheme);
-  return saved && colourThemes[saved] ? saved : 'Light';
+  if (saved && colourThemes[saved]) return saved;
+  // Legacy migration: theme used to live only inside carrotSettings.
+  try {
+    const legacy = JSON.parse(safeGet(StorageKey.carrotSettings) || '{}') as { colourTheme?: unknown };
+    if (typeof legacy.colourTheme === 'string' && colourThemes[legacy.colourTheme]) {
+      safeSet(StorageKey.carrotTheme, legacy.colourTheme);
+      return legacy.colourTheme;
+    }
+  } catch { /* malformed legacy settings: fall through */ }
+  return 'Light';
 })();
 const listeners = new Set<(name: string) => void>();
 function setThemeGlobal(name: string) {

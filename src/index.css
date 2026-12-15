@@ -33,7 +33,7 @@
   --radius: 14px;
   --radius-lg: 20px;
   --hairline: color-mix(in srgb, var(--textOnBackground) 22%, transparent);
-  --glass: color-mix(in srgb, var(--panelBackgroundColour) 72%, transparent);
+  --glass: color-mix(in srgb, var(--panelBackgroundColour) 97%, transparent);
 }
 
 html { scroll-behavior: smooth; }
@@ -48,9 +48,9 @@ body {
   @apply bg-backgroundColour min-h-dvh;
   color: var(--textOnBackground);
   background-image:
-    radial-gradient(60rem 30rem at 85% -10%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 60%),
-    radial-gradient(50rem 26rem at -10% 0%, color-mix(in srgb, var(--panelBackgroundColour) 65%, transparent), transparent 60%),
-    radial-gradient(color-mix(in srgb, var(--textOnBackground) 7%, transparent) 1px, transparent 1px);
+    radial-gradient(60rem 30rem at 85% -10%, color-mix(in srgb, var(--accent) 3%, transparent), transparent 60%),
+    radial-gradient(50rem 26rem at -10% 0%, color-mix(in srgb, var(--panelBackgroundColour) 12%, transparent), transparent 60%),
+    radial-gradient(color-mix(in srgb, var(--textOnBackground) 4%, transparent) 1px, transparent 1px);
   background-size: auto, auto, 22px 22px;
   background-attachment: fixed;
   transition: background-color var(--dur-slow) var(--ease-out), color var(--dur-slow) var(--ease-out);
@@ -166,6 +166,7 @@ body {
   }
   .link-underline:hover, .link-underline:focus-visible { background-size: 100% 2px; }
   .link-underline.is-active { background-size: 100% 2px; color: var(--accent-text); }
+.glass .link-underline.is-active, .panel-surface .link-underline.is-active { color: var(--accent-text-on-panel); }
 
   .glass {
     background: var(--panelBackgroundColour);
@@ -203,7 +204,8 @@ body {
   .select-wrap > select { width: 100%; }
   .select-chevron { position: absolute; right: .65rem; top: 50%; width: 14px; height: 14px; transform: translateY(-50%); pointer-events: none; opacity: .65; }
   .menu-label { @apply text-xs font-bold uppercase; letter-spacing: .12em; color: var(--mutedOnPanel); }
-  .dropdown:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+  .dropdown::placeholder { color: var(--mutedOnBackground); opacity: 1; }
+.dropdown:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
   .dropdown:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 1px; border-color: var(--focus-ring); box-shadow: 0 0 0 6px var(--focus-ring-on-panel); }
 
   input[type='checkbox'].switch {
@@ -230,7 +232,7 @@ body {
 
   .chip {
     @apply inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold; min-height: 1.5rem;
-    background: color-mix(in srgb, var(--accent) 18%, var(--panelBackgroundColour));
+    background: var(--panelBackgroundColour);
     color: var(--textOnPanel);
     border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   }
@@ -272,7 +274,7 @@ body {
 }
 
 .theme-option[data-focus] {
-  background: color-mix(in srgb, var(--textOnPanel) 18%, transparent);
+  background: var(--panelBackgroundColour);
   outline: 2px solid var(--focus-ring-on-panel); outline-offset: -2px;
 }
 .theme-option[data-selected] { color: var(--accent-text-on-panel); }

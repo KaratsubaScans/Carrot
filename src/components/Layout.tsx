@@ -1,5 +1,5 @@
 import { ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigationType } from 'react-router-dom';
 import Logo from 'assets/logo/logo.svg';
 import './Layout.css';
 import useTheme from 'hooks/useTheme';
@@ -7,10 +7,15 @@ const ThemePicker = lazy(() => import('components/ThemePicker'));
 
 export default function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
+  const navigationType = useNavigationType();
   const [theme, setTheme] = useTheme();
   const [scrolled, setScrolled] = useState(false);
   const isReader = pathname.startsWith('/read/');
-  useEffect(() => { if (!isReader) window.scrollTo(0, 0); }, [pathname, isReader]);
+  // PUSH/REPLACE: start at top. POP (back/forward): leave scroll to the
+  // browser's restoration — never yank the user to the top.
+  useEffect(() => {
+    if (!isReader && navigationType !== 'POP') window.scrollTo(0, 0);
+  }, [pathname, isReader, navigationType]);
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
     onScroll();
@@ -25,13 +30,20 @@ export default function Layout({ children }: { children: ReactNode }) {
     if (prevRouteKey.current === null) { prevRouteKey.current = routeKey; return; }
     if (prevRouteKey.current === routeKey) return; // reader page turn: no focus move
     prevRouteKey.current = routeKey;
-    const t = window.setTimeout(() => {
+    if (navigationType === 'POP') return; // back/forward: keep focus/scroll
+    // PUSH: wait for the page's h1 (lazy chunk + data) before focusing,
+    // up to a sane deadline, then fall back to <main>.
+    let raf = 0;
+    const deadline = Date.now() + 2000;
+    const tryFocus = () => {
       const h1 = mainRef.current?.querySelector<HTMLElement>('h1');
-      const target = h1 || mainRef.current;
-      if (target) { target.setAttribute('tabindex', '-1'); target.focus({ preventScroll: true }); }
-    }, 60);
-    return () => window.clearTimeout(t);
-  }, [routeKey]);
+      if (h1) { h1.setAttribute('tabindex', '-1'); h1.focus({ preventScroll: true }); return; }
+      if (Date.now() < deadline) { raf = requestAnimationFrame(tryFocus); return; }
+      mainRef.current?.focus({ preventScroll: true });
+    };
+    raf = requestAnimationFrame(tryFocus);
+    return () => cancelAnimationFrame(raf);
+  }, [routeKey, navigationType]);
   return (
     <div className="flex min-h-dvh flex-col">
       <a href="#main" className="skip-link">Skip to content</a>

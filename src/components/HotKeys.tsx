@@ -14,6 +14,10 @@ export default function HotKeys({ settings, setSettings }: Props) {
   const capture = (field: keyof KeyBindings) => (e: React.KeyboardEvent) => {
     e.preventDefault(); e.stopPropagation();
     if (e.key === 'Escape') { setListening(null); return; }
+    if (e.key === ' ' || e.key === 'Spacebar') {
+      setMessage('Space cannot be a shortcut — it activates focused controls and scrolls. Pick another key.');
+      return; // stay listening
+    }
     if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
       const key = e.key.toLowerCase();
       const clash = LABELS.find(({ key: k }) => k !== field && settings[k] === key);

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { Metadata, Chapter } from 'types/reader.types';
-import { getMetadata, getChapters, HttpError, isValidMangafile } from 'utils/requests';
+import { getMetadata, getChapters, HttpError, isValidMangafile, clearRequestCache } from 'utils/requests';
 import { PLACEHOLDER_IMG } from 'config';
 import ErrorState from 'components/ErrorState';
 import Reveal from 'components/Reveal';
@@ -41,10 +41,13 @@ export default function Manga() {
     ? state.chapters.map((c, i) => ({ ...c, index: i })).sort((a, b) => desc ? b.index - a.index : a.index - b.index)
     : [], [state, desc]);
   if (state.status === 'notfound') return <NotFound />;
-  if (state.status === 'error') return <ErrorState message="Could not load this title. The files server may be unreachable." onRetry={() => setAttempt((a) => a + 1)} />;
-  const progress = loadProgress()[mangafile];
+  if (state.status === 'error') return <ErrorState message="Could not load this title. The files server may be unreachable." onRetry={() => { clearRequestCache(); setAttempt((a) => a + 1); }} />;
+  const rawProgress = loadProgress()[mangafile];
   const cover = state.status === 'ready' ? (state.metadata.cover_image || PLACEHOLDER_IMG) : PLACEHOLDER_IMG;
   const total = state.status === 'ready' ? state.chapters.length : 0;
+  // Clamp saved progress to the chapters that exist now.
+  const progress = rawProgress && total > 0
+    ? { ...rawProgress, chapter: Math.min(rawProgress.chapter, total - 1) } : undefined;
   const pct = progress && total ? Math.min(100, Math.round(((progress.chapter + 1) / total) * 100)) : 0;
   const jumpIdx = state.status === 'ready' && jump
     ? state.chapters.findIndex((c) => Number(c.label) === Number(jump)) : -1;
@@ -60,6 +63,13 @@ export default function Manga() {
           <meta property="og:url" content={`https://karatsubascans.com/manga/${mangafile}/`} />
           <meta property="og:image" content={cover} />
           <meta property="og:image:alt" content={`${state.metadata.title} cover`} />
+          <meta property="og:site_name" content="KaratsubaScans" />
+          <meta property="og:locale" content="en_US" />
+          <meta property="og:description" content={(state.metadata.description || `Read ${state.metadata.title} chapters online free at KaratsubaScans.`).replace(/\s+/g, ' ').slice(0, 155)} />
+          <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+          <meta name="twitter:card" content="summary_large_image" />
+          <meta name="twitter:description" content={(state.metadata.description || `Read ${state.metadata.title} chapters online free at KaratsubaScans.`).replace(/\s+/g, ' ').slice(0, 155)} />
+          <meta name="twitter:image:alt" content={`${state.metadata.title} cover`} />
           <meta name="twitter:title" content={`Read ${state.metadata.title} online | KaratsubaScans`} />
           <meta name="twitter:image" content={cover} />
           <script type="application/ld+json">{JSON.stringify({
@@ -90,16 +100,16 @@ export default function Manga() {
             <img src={cover} alt="" aria-hidden="true" referrerPolicy="no-referrer"
               onError={(e) => { e.currentTarget.style.display = 'none'; }}
               className="absolute inset-0 h-full w-full scale-110 object-cover"
-              style={{ filter: 'blur(28px) saturate(1.3)', opacity: 0.55 }} />
+              style={{ filter: 'blur(28px) saturate(1.3)', opacity: 0.35 }} />
             <div aria-hidden="true" className="absolute inset-0"
-              style={{ background: 'linear-gradient(100deg, color-mix(in srgb, var(--panelBackgroundColour) 92%, transparent) 30%, color-mix(in srgb, var(--panelBackgroundColour) 55%, transparent))' }} />
+              style={{ background: 'linear-gradient(100deg, color-mix(in srgb, var(--panelBackgroundColour) 96%, transparent) 30%, color-mix(in srgb, var(--panelBackgroundColour) 94%, transparent))' }} />
             <div className="relative grid grid-cols-[7rem_1fr] gap-x-4 gap-y-3 p-4 sm:grid-cols-[13rem_1fr] sm:gap-x-6 sm:p-8">
               <img src={cover} alt={`${state.metadata.title} cover`}
                 loading="eager" decoding="async" referrerPolicy="no-referrer" width={288} height={432}
                 className="row-span-2 w-28 rounded-card object-cover aspect-[2/3] sm:w-52"
                 style={{ boxShadow: 'var(--shadow-lg)', animation: 'pop-in var(--dur-slow) var(--ease-spring) both' }}
                 onError={(e) => { if (e.currentTarget.src !== window.location.origin + PLACEHOLDER_IMG) e.currentTarget.src = PLACEHOLDER_IMG; }} />
-              <div className="min-w-0 flex-1" style={{ animation: 'rise-in var(--dur-slow) var(--ease-out) 80ms both' }}>
+              <div className="panel-surface min-w-0 flex-1 rounded-card bg-panelBackgroundColour p-3 sm:p-4" style={{ animation: 'rise-in var(--dur-slow) var(--ease-out) 80ms both' }}>
                 <p className="eyebrow">{state.metadata.group || 'KaratsubaScans'}{state.metadata.type ? ` · ${state.metadata.type}` : ''}</p>
                 <h1 className="heading mt-1" style={{ fontSize: 'clamp(1.45rem, 4vw, 2.5rem)' }}>{state.metadata.title}</h1>
                 {state.metadata.author && <p className="subtitle pt-1">by {state.metadata.author}</p>}
@@ -109,7 +119,7 @@ export default function Manga() {
                   {progress && <span className="chip">Progress: {pct}%</span>}
                 </div>
               </div>
-              <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2">
+              <div className="panel-surface col-span-2 min-w-0 rounded-card bg-panelBackgroundColour p-3 sm:col-span-1 sm:col-start-2 sm:p-4">
                 <p className={`regular max-w-2xl ${showFullDesc ? '' : 'clamp-4'}`}>{state.metadata.description || 'No description available.'}</p>
                 {(state.metadata.description?.length || 0) > 280 && (
                   <button type="button" className="link-underline min-h-11 font-semibold text-sm" aria-expanded={showFullDesc}
@@ -152,7 +162,7 @@ export default function Manga() {
                 else setJumpError(jump ? `No chapter ${jump} in this title.` : 'Enter a chapter number.');
               }}>
               <label className="hidden text-sm text-muted sm:block" htmlFor="jump">Jump to chapter</label>
-              <input id="jump" inputMode="decimal" pattern="[0-9]*\.?[0-9]*" placeholder="Ch. #"
+              <input id="jump" aria-label="Jump to chapter" inputMode="decimal" pattern="[0-9]*\.?[0-9]*" placeholder="Ch. #"
                 aria-describedby={jumpError ? 'jump-error' : undefined} aria-invalid={jumpError ? true : undefined}
                 className="dropdown w-[4.5rem] min-w-0 sm:w-24" value={jump}
                 onChange={(e) => { setJump(e.currentTarget.value); setJumpError(''); }} />

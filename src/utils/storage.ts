@@ -32,7 +32,7 @@ export function loadKeyBindings(): KeyBindings {
   const p = parseJson(safeGet(StorageKey.carrotKeyBindings));
   const out = { ...defaultKeyBindings };
   (Object.keys(out) as (keyof KeyBindings)[]).forEach((k) => {
-    if (typeof p[k] === 'string' && (p[k] as string).length === 1) out[k] = (p[k] as string).toLowerCase();
+    if (typeof p[k] === 'string' && (p[k] as string).length === 1 && p[k] !== ' ') out[k] = (p[k] as string).toLowerCase();
   });
   // Reject duplicates: later fields revert to their default (or a free key).
   const seen = new Set<string>();
