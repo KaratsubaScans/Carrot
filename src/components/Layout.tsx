@@ -1,57 +1,25 @@
-import React, { Component, useEffect, useState } from 'react';
-import { useHistory } from 'react-router';
+import { ReactNode, useEffect } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import Logo from 'assets/logo/logo.svg';
+import './Layout.css';
+import useTheme from 'hooks/useTheme';
 
-import Logo from 'assets/logo/logo.svg'
-import './Layout.css'
-import useTheme from 'hooks/useTheme'
-import { SunIcon, MoonIcon } from 'components/Icons'
-import { Link } from 'react-router-dom'
-
-type layoutProps = {
-  children: JSX.Element
-}
-
-const Layout = (props: layoutProps) => {
-  const history = useHistory();
-
-  const [colorTheme, setTheme] = useTheme()
-  const [notReader, setReader] = useState(false)
-
-  history.listen(() => {
-    if (history.location.pathname.substring(0, 5) == "/read") {
-      setReader(false)
-    } else {
-      setReader(true)
-    }
-  })
-
+export default function Layout({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  useTheme();
+  const isReader = pathname.startsWith('/read/');
+  useEffect(() => { if (!isReader) window.scrollTo(0, 0); }, [pathname, isReader]);
   return (
     <div>
-      {
-        notReader &&
-        <div className="nav">
-          <Link to="/">
-            <button>
-              <img src={Logo} alt="Logo" />
-            </button>
+      {!isReader && (
+        <header className="nav">
+          <Link to="/" aria-label="Carrot home" className="flex items-center">
+            <img src={Logo} alt="" width={48} height={48} />
           </Link>
-          <h1 className="title pl-4">Karatsuba Scan&apos;s Carrot Reader</h1>
-        </div>
-      }
-        {/*
-
-        <button className="absolute dark:text-white text-primaryColour p-2 m-2 right-4 inset-y-0" onClick={() => setTheme(colorTheme)}>
-          {colorTheme === "light" ? (<MoonIcon />) : (<SunIcon />)}
-          {colorTheme}
-        </button>
-
-        */}
-
-
-      <main>{props.children}</main>
+          <span className="title pl-4">Karatsuba Scan&apos;s Carrot Reader</span>
+        </header>
+      )}
+      <main>{children}</main>
     </div>
   );
-
 }
-
-export default Layout;

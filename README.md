@@ -1,29 +1,33 @@
-# 🥕Carrot - KaratsubaScans Manga Reader
+# 🥕 Carrot - KaratsubaScans Manga Reader
 
-React webapp that can read zipped manga files from url. Built for KaratsubaScans manga.
+React webapp that reads manga from a files host serving autoindex JSON
+directory listings plus a `.metadata` JSON file per title.
 
-## Running for development
+## Development
 
-Docker:
+Node 22 (see `.nvmrc`):
 
 ```
-docker-compose up
+npm ci
+cp .env.example .env   # set VITE_API_URL if not using production files host
+npm run dev            # http://127.0.0.1:3000
 ```
 
-Switch to node version 14.17.6 LTS using nvm:
+Or Docker: `docker compose up` (dev server on 127.0.0.1:3000).
+
+## Checks
+
 ```
-$ nvm install 14.17.6
-$ nvm use
+npm run typecheck
+npm test
+npm run build          # outputs dist/
 ```
 
-Start a development server with
-```
-npm start
-```
+## Production
 
-For it to read manga, make sure to set up a `config.tsx` file, with 
-`API_URL` to get manga. In order for Carrot to work, you must enable some sort of
-auto indexing for file sharing, as well as JSON mode for those files.
-
-## :exclamation: Stay up to date with our development
-[Kanban Board](https://kanban.zhehaizhang.com/?controller=BoardViewController&action=readonly&token=df45317b6086af2d5de629c55abec8fa203f54604beae08319aa5c48f2ba)
+`nginx.conf` in this repo is the production host config (frontend +
+files host behind Cloudflare Tunnel). Deploys are static: build `dist/`
+elsewhere, copy it to the server as a new release directory, point the
+`current` symlink at it, reload nginx, and verify `/healthz`, `/`, a
+title page, and a chapter page before considering it live. Keep the
+previous release directory for rollback.

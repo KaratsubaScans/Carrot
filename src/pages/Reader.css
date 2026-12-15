@@ -1,14 +1,3 @@
-@tailwind base;
-@tailwind components;
-
-.mangaimage-container {
-  @apply flex flex-col items-center;
-}
-
-.FitHeight {
-  @apply h-screen;
-}
-.FitWidth {
-  @apply w-screen;
-  max-width: 100%;
-}
+.mangaimage-container { @apply flex flex-col items-center; }
+.FitHeight { height: 100dvh; }
+.FitWidth { width: 100%; max-width: 100%; }

@@ -1,30 +1,26 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { CopyLinkIcon, CopyLinkSuccessIcon } from './Icons';
 
-const Share: React.FunctionComponent = () => {
-
-  const [copySuccess, setCopySuccess] = useState(false);
-
-  function sleep(ms: number) {
-    return new Promise(resolve => setTimeout(resolve, ms));
-  }
-
+export default function Share() {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const handleOnClick = async () => {
-    setCopySuccess(true);
-    navigator.clipboard.writeText(window.location.href)
-    await sleep(2000);
-    setCopySuccess(false);
-  }
-
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(window.location.href);
+      else {
+        const ta = document.createElement('textarea');
+        ta.value = window.location.href; document.body.appendChild(ta);
+        ta.select(); document.execCommand('copy'); ta.remove();
+      }
+      setState('copied');
+    } catch { setState('failed'); }
+    window.setTimeout(() => setState('idle'), 2000);
+  };
   return (
-    <>
-      <button onClick={() => handleOnClick()}>
-        {
-          copySuccess ? <CopyLinkSuccessIcon/> : <CopyLinkIcon/>
-        }
+    <div className="flex items-center gap-2">
+      <button type="button" aria-label="Copy link to this page" className="min-w-11 min-h-11" onClick={handleOnClick}>
+        {state === 'copied' ? <CopyLinkSuccessIcon /> : <CopyLinkIcon />}
       </button>
-    </>
+      <span role="status" className="text-sm">{state === 'copied' ? 'Link copied' : state === 'failed' ? 'Copy failed — copy the URL from the address bar' : ''}</span>
+    </div>
   );
 }
-
-export default Share;

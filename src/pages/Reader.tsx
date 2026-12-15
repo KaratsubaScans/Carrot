@@ -1,363 +1,220 @@
-import React, { useRef, MouseEvent } from 'react';
-import { withRouter } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { InView } from 'react-intersection-observer';
-
-import Loader from 'components/Loader'
 import MangaControl from 'components/MangaControl';
+import ErrorState from 'components/ErrorState';
+import NotFound from './NotFound';
 import 'pages/Reader.css';
+import { ReaderSettings, KeyBindings, ReaderMode, ImageSizing, Page, Chapter, Metadata, StorageKey } from 'types/reader.types';
+import { getPages, getChapters, getMetadata, pageImageUrl, HttpError, isValidMangafile } from 'utils/requests';
+import { loadSettings, loadKeyBindings, safeSet, saveProgress } from 'utils/storage';
+import { applyTheme } from 'hooks/useTheme';
 
-import { ReaderSettings, KeyBindings, ReaderMode, ImageSizing, Page, Chapter, StorageKey, Metadata } from 'types/reader.types';
+type LoadState = { status: 'loading' } | { status: 'notfound' } | { status: 'error' }
+  | { status: 'ready'; metadata: Metadata; chapters: Chapter[]; pages: Page[] };
 
-import { fetchZip, extractZip, ZipInfo } from 'services/archive.service';
-import { getPages, getChapters, getImage, getMetadata } from 'utils/requests';
-import queryString from 'query-string';
-import { API_URL } from 'config';
+export default function Reader() {
+  const params = useParams();
+  const mangafile = params.mangafile || '';
+  const chapterParam = Number(params.chapter);
+  const pageParam = Number(params.page);
+  const navigate = useNavigate();
+  const [load, setLoad] = useState<LoadState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const [settings, setSettings] = useState<ReaderSettings>(loadSettings);
+  const [keyBindings, setKeyBindingsState] = useState<KeyBindings>(loadKeyBindings);
+  const [page, setPage] = useState(0);
+  const [failedPages, setFailedPages] = useState<Set<number>>(new Set());
+  const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const positioned = useRef(false);
+  const touchX = useRef<number | null>(null);
 
-interface State {
-  zipped: ZipInfo[],
-  images: string[],
-  imageFiles: string[],
-  pageCount: number,
-  mangafile: string,
-  chapter: number,
-  chapters: Chapter[],
-  page: number,
-  pages: Page[],
-  metadata: Metadata | Record<string, never>,
-  loaded: boolean,
-  readerSettings: ReaderSettings,
-  keyBindings: KeyBindings,
-}
+  const chapterIndex = Number.isInteger(chapterParam) ? chapterParam - 1 : -1;
 
-class Reader extends React.Component<any, State> {
-  myRef: React.RefObject<HTMLImageElement>; // fix typing up
+  useEffect(() => { applyTheme(settings.colourTheme); }, [settings.colourTheme]);
 
-  constructor(props: any) {
-    super(props);
-    let readerSettings = {
-      readerMode: ReaderMode.longStrip,
-      imageSizing: ImageSizing.fitHeight,
-      colourTheme: 'Light',
-      menuOpen: true,
-      autoLoadChapter: true,
+  useEffect(() => {
+    if (!isValidMangafile(mangafile) || chapterIndex < 0 || !Number.isInteger(pageParam) || pageParam < 1) {
+      setLoad({ status: 'notfound' }); return;
     }
-
-    const savedSettings = localStorage.getItem(StorageKey.carrotSettings);
-    if (savedSettings) {
+    const ctrl = new AbortController();
+    positioned.current = false;
+    setLoad({ status: 'loading' });
+    setFailedPages(new Set());
+    (async () => {
       try {
-        const parsedSettings: Partial<ReaderSettings> = JSON.parse(savedSettings)
-        readerSettings = { ...readerSettings, ...parsedSettings }
-      }
-      catch (err) {
-        console.log('No settings found.')
-      }
-    }
-
-    let keyBindings = {
-      previousPage: "k",
-      nextPage: "j",
-      previousChapter: "h",
-      nextChapter: "l",
-    }
-    const keyBindingsLocal = localStorage.getItem('carrotKeyBindings')
-    if (keyBindingsLocal) {
-      try {
-        const keyBindingsParsed: Partial<KeyBindings> = JSON.parse(keyBindingsLocal);
-        keyBindings = { ...keyBindings, ...keyBindingsParsed }
+        const [metadata, chapters] = await Promise.all([getMetadata(mangafile, ctrl.signal), getChapters(mangafile, ctrl.signal)]);
+        if (chapterIndex >= chapters.length) { if (!ctrl.signal.aborted) setLoad({ status: 'notfound' }); return; }
+        const pages = await getPages(mangafile, chapters[chapterIndex].name, ctrl.signal);
+        if (ctrl.signal.aborted) return;
+        setPage(Math.min(pageParam - 1, Math.max(pages.length - 1, 0)));
+        setLoad({ status: 'ready', metadata, chapters, pages });
       } catch (err) {
-        console.log('Key Binding settings not found.')
+        if (ctrl.signal.aborted) return;
+        setLoad(err instanceof HttpError && err.status === 404 ? { status: 'notfound' } : { status: 'error' });
       }
-    }
+    })();
+    return () => ctrl.abort();
+    // pageParam intentionally excluded: page changes within a chapter don't refetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mangafile, chapterIndex, attempt]);
 
-    this.state = {
-      zipped: [],
-      images: [],
-      imageFiles: [],
-      pageCount: 0,
-      mangafile: this.props.match.params.mangafile,
-      chapter: this.props.match.params.chapter - 1,
-      chapters: [],
-      page: this.props.match.params.page - 1,
-      pages: [],
-      metadata: {},
-      loaded: false,
-      readerSettings,
-      keyBindings,
+  const ready = load.status === 'ready' ? load : null;
+  const isManga = ready?.metadata.type === 'manga';
+  const mode = isManga ? settings.readerMode : ReaderMode.longStrip;
+  const sizing = isManga ? settings.imageSizing : ImageSizing.original;
+
+  // Initial scroll to the deep-linked page once images exist.
+  useEffect(() => {
+    if (!ready || positioned.current) return;
+    const t = window.setTimeout(() => {
+      pageRefs.current[page]?.scrollIntoView({ block: 'start' });
+      positioned.current = true;
+    }, 50);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
+  useEffect(() => {
+    if (ready) saveProgress(mangafile, chapterIndex, page);
+  }, [ready, mangafile, chapterIndex, page]);
+
+  const goChapter = useCallback((index: number, targetPage = 1) => {
+    navigate(`/read/${mangafile}/${index + 1}/${targetPage}`);
+  }, [mangafile, navigate]);
+
+  const updatePage = useCallback((next: number, scroll = true) => {
+    if (!ready || next < 0 || next >= ready.pages.length) return;
+    setPage(next);
+    navigate(`/read/${mangafile}/${chapterIndex + 1}/${next + 1}`, { replace: true });
+    if (scroll) pageRefs.current[next]?.scrollIntoView({ block: 'start' });
+  }, [ready, mangafile, chapterIndex, navigate]);
+
+  const nextChapter = useCallback(() => {
+    if (ready && chapterIndex + 1 < ready.chapters.length) goChapter(chapterIndex + 1, 1);
+  }, [ready, chapterIndex, goChapter]);
+  const previousChapter = useCallback(async (toLastPage = false) => {
+    if (!ready || chapterIndex <= 0) return;
+    if (!toLastPage) { goChapter(chapterIndex - 1, 1); return; }
+    try {
+      const prev = await getPages(mangafile, ready.chapters[chapterIndex - 1].name);
+      goChapter(chapterIndex - 1, Math.max(prev.length, 1));
+    } catch { goChapter(chapterIndex - 1, 1); }
+  }, [ready, chapterIndex, goChapter, mangafile]);
+
+  const scrollByPage = (dir: 1 | -1) => window.scrollBy({ top: dir * window.innerHeight * 0.8, behavior: 'smooth' });
+  const nextPage = useCallback((clicked = false) => {
+    if (!ready || ready.pages.length === 0) return;
+    if (page + 1 < ready.pages.length) {
+      if (mode === ReaderMode.longStrip && clicked) scrollByPage(1);
+      else updatePage(page + 1);
+    } else if (settings.autoLoadChapter) nextChapter();
+  }, [ready, page, mode, settings.autoLoadChapter, updatePage, nextChapter]);
+  const previousPage = useCallback((clicked = false) => {
+    if (!ready || ready.pages.length === 0) return;
+    if (page > 0) {
+      if (mode === ReaderMode.longStrip && clicked) scrollByPage(-1);
+      else updatePage(page - 1);
+    } else if (settings.autoLoadChapter) void previousChapter(true);
+  }, [ready, page, mode, settings.autoLoadChapter, updatePage, previousChapter]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (key === keyBindings.previousPage || key === 'ArrowLeft') { e.preventDefault(); previousPage(); }
+      else if (key === keyBindings.nextPage || key === 'ArrowRight') { e.preventDefault(); nextPage(); }
+      else if (key === keyBindings.previousChapter) void previousChapter();
+      else if (key === keyBindings.nextChapter) nextChapter();
     };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [keyBindings, previousPage, nextPage, previousChapter, nextChapter]);
 
-    this.myRef = React.createRef();
-  }
-
-  loadImage = async (src: string) => {
-    const img = new Image();
-    img.src = src;
-    return img;
-  }
-
-  queryManga = async () => {
-    let metadata: Metadata | Record<string, never>= {};
-    try {
-      metadata = await getMetadata(this.state.mangafile);
-    } catch (err) {
-      this.props.history.push('/404');
-    }
-    let chapters: Chapter[] = [];
-    try {
-      chapters = await getChapters(this.state.mangafile);
-    } catch (err) {
-      this.props.history.push('/404');
-      return;
-    }
-    const pages = await getPages(this.state.mangafile, chapters[this.state.chapter].name);
-    this.setState({
-      chapters,
-      pages,
-      metadata,
+  const updateSettings = useCallback((patch: Partial<ReaderSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      safeSet(StorageKey.carrotSettings, JSON.stringify(next));
+      if (patch.colourTheme) safeSet(StorageKey.carrotTheme, patch.colourTheme);
+      return next;
     });
-  }
-
-  loadPage = async (pageNumber = -1) => {
-    if (pageNumber === -1) {
-      // load everything
-      const images: string[] = [];
-      const promises: (() => void)[] = [];
-      const imageFiles = []
-      for (let i = 0; i < this.state.pages.length; i += 1) {
-        images.push(`${API_URL}/${this.state.mangafile}/jpg/` +
-          `${this.state.chapters[this.state.chapter].name}/` +
-          `${this.state.pages[i].name}`);
-        imageFiles.push('')
-        const loadFunction = async (url: string, index: number) => {
-          const file = await getImage(url);
-          const imageFiles = this.state.imageFiles
-          imageFiles[index] = `data:image/png;base64,${file}`;
-          this.setState({
-            imageFiles
-          })
-        }
-        promises.push(() => loadFunction(images[i], i))
-      }
-
-      this.setState({
-        images,
-        imageFiles,
-        loaded: true,
-      }, () => {
-        this.myRef?.current?.scrollIntoView()
-        promises.map(task => task())
-      });
-    }
-  }
-
-  scrollDown = () => {
-    window.scrollBy({top: window.innerHeight*0.8, left: 0, behavior: 'smooth'}) 
-  }
-
-  scrollUp = () => {
-    window.scrollBy({top: (window.innerHeight) * -0.8, left: 0, behavior: 'smooth'}) 
-  }
-
-  updateReaderSettings = (newReaderSettings: Partial<ReaderSettings>, updateLocalStorage = true) => {
-    const readerSettings = { ...this.state.readerSettings, ...newReaderSettings }
-    this.setState(curState => ({
-      ...curState,
-      readerSettings,
-    }), () => {
-      if (newReaderSettings.readerMode === ReaderMode.longStrip) {
-        this.myRef.current?.scrollIntoView()
-      }
+  }, []);
+  const setKeyBindings = useCallback((patch: Partial<KeyBindings>) => {
+    setKeyBindingsState((prev) => {
+      const next = { ...prev, ...patch };
+      safeSet(StorageKey.carrotKeyBindings, JSON.stringify(next));
+      return next;
     });
-    if (updateLocalStorage) {
-      localStorage.setItem(StorageKey.carrotSettings, JSON.stringify(readerSettings))
-    }
-  }
+  }, []);
 
-  updateChapter = async (newChapter: number, previousPage = false) => {
-    let newPage = 1;
-    if (previousPage) {
-      const previousPages = await getPages(this.state.mangafile, this.state.chapters[this.state.chapter - 1].name)
-      newPage = previousPages.length
-    }
-    this.props.history.push(`/read/${this.state.mangafile}/${newChapter + 1}/${newPage}`);
-    this.props.history.go(0);
-  }
+  if (load.status === 'notfound') return <NotFound />;
+  if (load.status === 'error') return <ErrorState message="Could not load this chapter. The files server may be unreachable." onRetry={() => setAttempt((a) => a + 1)} />;
 
-  updatePage = (newPage: number, scroll = false) => {
-    this.props.history.replace({ pathname: `/read/${this.state.mangafile}/${this.props.match.params.chapter}/${newPage + 1}` })
-    this.setState(curState => ({
-      ...curState,
-      page: newPage,
-    }), () => {
-      if (!scroll && this.state.loaded) {
-          this.myRef?.current?.scrollIntoView()
-      }
-    })
-  }
+  const metadata = ready?.metadata;
+  const chapters = ready?.chapters || [];
+  const pages = ready?.pages || [];
+  const sizingClass = sizing === ImageSizing.fitHeight ? 'FitHeight' : sizing === ImageSizing.fitWidth ? 'FitWidth' : '';
 
-  nextChapter = () => {
-    if (this.state.chapter + 1 < this.state.chapters.length) {
-      this.updateChapter(this.state.chapter + 1)
-    }
-  };
-
-  previousChapter = (previousPage = false) => {
-    if (this.state.chapter - 1 >= 0) {
-      this.updateChapter(this.state.chapter - 1, previousPage)
-    }
-  };
-
-  nextPage = (clicked = false) => {
-    if (this.state.page + 1 < this.state.pages.length) {
-      if (this.state.metadata.type !== 'manga' && clicked) {
-        this.scrollDown()
-      } else {
-        this.updatePage(this.state.page + 1)
-      }
-    }
-    else if (this.state.readerSettings.autoLoadChapter) {
-      this.nextChapter();
-    }
-  };
-
-  previousPage = (clicked = false) => {
-    if (this.state.page - 1 >= 0) {
-      if (this.state.metadata.type !== 'manga' && clicked) {
-        this.scrollUp()
-      } else {
-        this.updatePage(this.state.page - 1)
-      }
-    }
-    else if (this.state.readerSettings.autoLoadChapter) {
-      this.previousChapter(true);
-    }
-  };
-
-  checkVisible = (inView: boolean, ind: number) => {
-    if (inView) {
-      this.updatePage(ind, true)
-    }
-  }
-
-  toClasses = (index: number) => {
-    let classes = '';
-    const options = [];
-    if (this.state.metadata.type !== 'manga') {
-      options.push(ReaderMode.longStrip)
-      options.push(ImageSizing.original)
-    } else {
-      options.push(this.state.readerSettings.readerMode)
-      options.push(this.state.readerSettings.imageSizing)
-    }
-
-    for (let i = 0; i < options.length; i += 1) {
-      classes += options[i].split(' ').join('') + ' ';
-    }
-    if (this.state.readerSettings.readerMode === ReaderMode.singlePage && index !== this.state.page && this.state.metadata.type === 'manga') {
-      classes += 'hidden'
-    }
-    return classes;
-  }
-
-  handleMouseEvent = (e: MouseEvent<HTMLDivElement>) => {
-    if (e.pageX < window.innerWidth * 0.5) {
-      this.previousPage(true);
-    } else {
-      this.nextPage(true);
-    }
-  }
-
-  setKeyBindings = (newKeyBindings: Partial<KeyBindings>) => {
-    const keyBindings = { ...this.state.keyBindings, ...newKeyBindings }
-    this.setState(curState => ({
-      ...curState,
-      keyBindings
-    }));
-    localStorage.setItem("carrotKeyBindings", JSON.stringify(keyBindings))
-  }
-
-  handleHotKeys = (event: KeyboardEvent) => {
-    const key = event.key;
-    if (key === this.state.keyBindings.previousPage || key === "ArrowLeft") {
-      this.previousPage()
-    }
-    if (key === this.state.keyBindings.nextPage || key === "ArrowRight") {
-      this.nextPage()
-    }
-    if (key === this.state.keyBindings.previousChapter) {
-      this.previousChapter()
-    }
-    if (key === this.state.keyBindings.nextChapter) {
-      this.nextChapter()
-    }
-  }
-
-  async componentDidMount() {
-    await this.queryManga();
-    await this.loadPage();
-    document.addEventListener("keydown", this.handleHotKeys, false)
-  }
-
-  componentWillUnmount() {
-    document.removeEventListener("keydown", this.handleHotKeys, false)
-  }
-
-  render() {
-    return (
-      <div>
-        <Helmet>
-          <title>{this.state.metadata.title || 'Manga'} | Carrot Reader</title>
-        </Helmet>
-        <MangaControl
-          mangaName={this.state.metadata.title || 'Manga'}
-          mangafile={this.state.mangafile}
-          readerSettings={this.state.readerSettings}
-          mangaType={this.state.metadata.type}
-          updateReaderSettings={this.updateReaderSettings}
-          keyBindings={this.state.keyBindings}
-          setKeyBindings={this.setKeyBindings}
-          chapter={this.state.chapter}
-          chapters={this.state.chapters}
-          nextChapter={this.nextChapter}
-          previousChapter={this.previousChapter}
-          updateChapter={this.updateChapter}
-          page={this.state.page}
-          pages={this.state.pages}
-          nextPage={this.nextPage}
-          previousPage={this.previousPage}
-          updatePage={this.updatePage}
-        ></MangaControl>
-
-        <div onMouseDown={this.handleMouseEvent} className="mangaimage-container">
-          {
-            this.state.pages.map((page, ind) => {
-              let ref;
-              if (this.state.page === ind) {
-                ref = this.myRef;
-              }
-              return (
-                <InView
-                  as="div"
-                  key={ind}
-                  threshold={0.1}
-                  onChange={(inView, entry) => this.checkVisible(inView, ind)}
-                  className={this.toClasses(ind)}
-                >
-                  {
-                    (this.state.imageFiles[ind] !== "") ?
-                      <img src={this.state.imageFiles[ind]} ref={ref} className="w-full h-full object-contain" />
-                      :
-                      <Loader refImg={ref} classProps="loader-read" />
-                  }
-
-                </InView>
-              )
-            })
-          }
-        </div>
+  return (
+    <div>
+      <Helmet><title>{metadata?.title || 'Manga'} | Carrot Reader</title></Helmet>
+      <MangaControl
+        mangaName={metadata?.title || 'Manga'} mangafile={mangafile} mangaType={metadata?.type}
+        readerSettings={settings} updateReaderSettings={updateSettings}
+        keyBindings={keyBindings} setKeyBindings={setKeyBindings}
+        chapter={chapterIndex} chapters={chapters}
+        nextChapter={nextChapter} previousChapter={() => void previousChapter()}
+        updateChapter={(n) => goChapter(n, 1)}
+        page={page} pages={pages}
+        nextPage={() => nextPage()} previousPage={() => previousPage()}
+        updatePage={(n) => updatePage(n)}
+      />
+      <div className="mangaimage-container" aria-busy={load.status === 'loading'}
+        onMouseDown={(e) => { if (e.button === 0) (e.clientX < window.innerWidth / 2 ? previousPage(true) : nextPage(true)); }}
+        onTouchStart={(e) => { touchX.current = e.touches[0].clientX; }}
+        onTouchEnd={(e) => {
+          if (touchX.current === null) return;
+          const dx = e.changedTouches[0].clientX - touchX.current;
+          touchX.current = null;
+          if (Math.abs(dx) > 60) (dx < 0 ? nextPage() : previousPage());
+        }}>
+        {load.status === 'loading' && <p className="regular p-6" role="status">Loading chapter…</p>}
+        {ready && pages.length === 0 && <p className="regular p-6">This chapter has no pages.</p>}
+        {ready && pages.map((p, ind) => {
+          const hidden = mode === ReaderMode.singlePage && ind !== page;
+          if (hidden) return null;
+          return (
+            <InView as="div" key={p.name} threshold={0.5}
+              ref={(el: unknown) => { pageRefs.current[ind] = el as HTMLDivElement | null; }}
+              onChange={(inView) => {
+                if (inView && positioned.current && mode === ReaderMode.longStrip && ind !== page) {
+                  setPage(ind);
+                  navigate(`/read/${mangafile}/${chapterIndex + 1}/${ind + 1}`, { replace: true });
+                }
+              }}
+              className={sizingClass}>
+              {failedPages.has(ind) ? (
+                <div className="p-6 text-center">
+                  <p className="regular">Page {ind + 1} failed to load.</p>
+                  <button type="button" className="min-h-11 px-4 rounded bg-panelBackgroundColour mt-2"
+                    onClick={(e) => { e.stopPropagation(); setFailedPages((s) => { const n = new Set(s); n.delete(ind); return n; }); }}>Retry page</button>
+                </div>
+              ) : (
+                <img src={pageImageUrl(mangafile, chapters[chapterIndex].name, p.name)}
+                  alt={`Page ${ind + 1}`}
+                  loading={ind <= page + 1 ? 'eager' : 'lazy'} decoding="async"
+                  fetchPriority={ind === page ? 'high' : 'auto'}
+                  className="w-full h-full object-contain"
+                  onError={() => setFailedPages((s) => new Set(s).add(ind))} />
+              )}
+            </InView>
+          );
+        })}
       </div>
-    )
-  }
+    </div>
+  );
 }
-
-export default withRouter(Reader);

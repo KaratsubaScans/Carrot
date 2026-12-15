@@ -1,29 +1,30 @@
-import React from 'react';
-import './App.css';
-import { BrowserRouter as Router, Route, Switch } from 'react-router-dom';
-import { HelmetProvider } from 'react-helmet-async'
-
+import { lazy, Suspense } from 'react';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { HelmetProvider } from 'react-helmet-async';
+import Layout from './components/Layout';
 import Home from 'pages/Home';
-import Reader from 'pages/Reader';
-import Manga from 'pages/Manga';
-import Layout from './components/Layout'
-import NotFound from 'pages/NotFound'
+import NotFound from 'pages/NotFound';
+import ErrorBoundary from 'components/ErrorBoundary';
+const Reader = lazy(() => import('pages/Reader'));
+const Manga = lazy(() => import('pages/Manga'));
 
-function App() {
+export default function App() {
   return (
     <HelmetProvider>
-      <Router>
+      <BrowserRouter>
         <Layout>
-          <Switch>
-            <Route exact path="/"><Home /></Route>
-            <Route exact path="/read/:mangafile/:chapter/:page"><Reader /></Route>
-            <Route exact path="/manga/:mangafile"><Manga /></Route>
-            <Route exact><NotFound /></Route>
-          </Switch>
+          <ErrorBoundary>
+            <Suspense fallback={<p className="regular p-6 pt-28" role="status">Loading…</p>}>
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/read/:mangafile/:chapter/:page" element={<Reader />} />
+                <Route path="/manga/:mangafile" element={<Manga />} />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </Suspense>
+          </ErrorBoundary>
         </Layout>
-      </Router>
+      </BrowserRouter>
     </HelmetProvider>
   );
 }
-
-export default App;

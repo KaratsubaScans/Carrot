@@ -1,35 +1,15 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
 .menu {
-  @apply w-80;
-  @apply bg-panelBackgroundColour dark:bg-gray-800 shadow-lg;
+  @apply w-80 max-w-[85vw];
+  @apply bg-panelBackgroundColour shadow-lg;
   @apply flex flex-col p-6 gap-y-6 transition-all duration-300;
   @apply min-h-full;
 }
-
 .menu-closed {
-  @apply -ml-80;
-  @apply overflow-y-hidden;
+  @apply -ml-80 overflow-y-hidden invisible;
 }
-
-.vertical-center {
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-.dropdown {
-  @apply p-2 text-primaryColour bg-panelBackgroundColour border rounded-md border-primaryColour;
-}
-
-.menuWrapper {
-  @apply fixed -inset-y-0 left-0 z-20 overflow-y-auto overflow-x-hidden;
-}
-
-.control-title {
-  @apply flex flex-row gap-x-2 content-center items-center;
-}
-.control {
-  @apply flex flex-col gap-y-2;
-}
+.vertical-center { top: 50%; transform: translateY(-50%); }
+.dropdown { @apply p-2 min-h-11 text-primaryColour bg-panelBackgroundColour border rounded-md border-primaryColour; }
+.menuWrapper { @apply fixed inset-y-0 left-0 z-20 overflow-y-auto overflow-x-hidden; }
+.control-title { @apply flex flex-row gap-x-2 content-center items-center; }
+.control { @apply flex flex-col gap-y-2; }
+.icon-btn { @apply min-w-11 min-h-11 inline-flex items-center justify-center rounded; }

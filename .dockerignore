@@ -1,1 +1,8 @@
 node_modules
+.git
+.github
+dist
+build
+coverage
+.env*
+*.md

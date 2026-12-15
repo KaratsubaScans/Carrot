@@ -1,13 +1,11 @@
-import React from 'react';
-
-const NotFound: React.FunctionComponent = () => {
+import { Link } from 'react-router-dom';
+import { Helmet } from 'react-helmet-async';
+export default function NotFound() {
   return (
-    <div className="header flex items-center justify-center h-screen">
-      <h1>
-        Sorry, but we could not find what you asked for.
-      </h1>
+    <div className="header flex flex-col items-center justify-center min-h-dvh gap-4 p-6 text-center">
+      <Helmet><title>Not found | Carrot Reader</title></Helmet>
+      <h1>Sorry, but we could not find what you asked for.</h1>
+      <Link to="/" className="underline min-h-11 inline-flex items-center">Return home</Link>
     </div>
-  )
+  );
 }
-
-export default NotFound;

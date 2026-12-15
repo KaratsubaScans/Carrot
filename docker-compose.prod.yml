@@ -1,10 +1,19 @@
-version: "3.8"
 services:
   app:
     container_name: carrot
-    restart: always
+    restart: unless-stopped
     build:
       context: .
       dockerfile: Dockerfile.prod
-    expose:
-      - 80
+    ports:
+      - "127.0.0.1:9001:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
