@@ -77,7 +77,7 @@
 }
 
 @media (max-width: 480px) {
-  .reader-bar { gap: 0.15rem; padding: 0.35rem 0.45rem; bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+  .reader-bar { gap: 0.1rem; max-width: calc(100vw - 0.75rem); padding: 0.35rem 0.45rem; bottom: max(0.75rem, env(safe-area-inset-bottom)); }
   .end-card { padding: 1.5rem 1rem; margin-top: 1.5rem; }
   .end-card .btn { flex: 1 1 100%; }
   .menu { padding-left: max(1.25rem, env(safe-area-inset-left)); }

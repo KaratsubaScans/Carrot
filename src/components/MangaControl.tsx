@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ReaderSettings, ReaderMode, KeyBindings, ImageSizing, Chapter, Page } from 'types/reader.types';
-import colourThemes from 'types/theme.types';
+import Select from './Select';
+import ThemePicker from './ThemePicker';
 import 'components/MangaControl.css';
-import { TitleIcon, BookmarkIcon, BookOpenIcon, ColorSwatchIcon, PhotographIcon, LeftArrowIcon, RightArrowIcon, ShareIcon, ChevronLeftIcon, ChevronRightIcon } from 'components/Icons';
+import { LeftArrowIcon, RightArrowIcon, ShareIcon, ChevronLeftIcon, ChevronRightIcon } from 'components/Icons';
 import Modal from './Modal';
 import HotKeys from './HotKeys';
 import Share from './Share';
@@ -36,68 +37,65 @@ export default function MangaControl(props: Props) {
         </button>
       </div>
       <div className={`menu glass ${readerSettings.menuOpen ? '' : 'menu-closed'}`} aria-hidden={!readerSettings.menuOpen}>
-        <div className="pt-1">
-          <TitleIcon className="float-left mr-2" />
-          <div className="heading"><Link to={`/manga/${props.mangafile}`}>{props.mangaName}</Link></div>
+        <div>
+          <p className="menu-label">Now reading</p>
+          <h2 className="pt-1 text-xl font-bold leading-snug"><Link className="link-underline" to={`/manga/${props.mangafile}`}>{props.mangaName}</Link></h2>
         </div>
         <div className="control">
-          <div className="control-title"><BookmarkIcon /><label htmlFor="chapter-select" className="title">Chapter</label></div>
+          <label htmlFor="chapter-select" className="menu-label">Chapter</label>
           <div className="control-title">
             <button type="button" aria-label="Previous chapter" className="icon-btn" disabled={chapter <= 0} onClick={props.previousChapter}><ChevronLeftIcon /></button>
-            <select id="chapter-select" className="subtitle dropdown flex-grow" value={chapter} onChange={(e) => updateChapter(Number(e.currentTarget.value))}>
-              {chapters.map((c, i) => <option className="subtitle" value={i} key={c.name}>{c.label}</option>)}
-            </select>
+            <Select id="chapter-select" wrapClassName="flex-1" value={chapter} onChange={(e) => updateChapter(Number(e.currentTarget.value))}>
+              {chapters.map((c, i) => <option value={i} key={c.name}>{c.label}</option>)}
+            </Select>
             <button type="button" aria-label="Next chapter" className="icon-btn" disabled={chapter >= chapters.length - 1} onClick={props.nextChapter}><ChevronRightIcon /></button>
           </div>
         </div>
         <div className="control">
-          <div className="control-title"><BookmarkIcon /><label htmlFor="page-select" className="title">Page</label></div>
+          <label htmlFor="page-select" className="menu-label">Page</label>
           <div className="control-title">
             <button type="button" aria-label="Previous page" className="icon-btn" onClick={props.previousPage}><ChevronLeftIcon /></button>
-            <select id="page-select" className="subtitle dropdown flex-grow" value={page} onChange={(e) => updatePage(Number(e.currentTarget.value))}>
-              {pages.map((p, i) => <option className="subtitle" value={i} key={p.name}>{i + 1}</option>)}
-            </select>
+            <Select id="page-select" wrapClassName="flex-1" value={page} onChange={(e) => updatePage(Number(e.currentTarget.value))}>
+              {pages.map((p, i) => <option value={i} key={p.name}>{i + 1}</option>)}
+            </Select>
             <button type="button" aria-label="Next page" className="icon-btn" onClick={props.nextPage}><ChevronRightIcon /></button>
           </div>
-          <div aria-live="polite" className="subtitle">Page {pages.length ? page + 1 : 0} of {pages.length}</div>
+          <div aria-live="polite" className="text-sm opacity-70">Page {pages.length ? page + 1 : 0} of {pages.length}</div>
         </div>
         <div className="control">
-          <div className="control-title"><BookOpenIcon /><label htmlFor="mode-select" className="title">Reading Mode</label></div>
-          <select id="mode-select" className="subtitle dropdown" value={effectiveMode} disabled={!isManga}
+          <label htmlFor="mode-select" className="menu-label">Reading Mode</label>
+          <Select id="mode-select" wrapClassName="w-full" value={effectiveMode} disabled={!isManga}
             onChange={(e) => updateReaderSettings({ readerMode: e.currentTarget.value as ReaderMode })}>
             {Object.values(ReaderMode).filter((m) => isManga || m === ReaderMode.longStrip)
-              .map((m) => <option className="subtitle" value={m} key={m}>{m}</option>)}
-          </select>
-          {!isManga && <span className="subtitle">Long Strip is used for this type.</span>}
+              .map((m) => <option value={m} key={m}>{m}</option>)}
+          </Select>
+          {!isManga && <span className="text-sm opacity-70">Long Strip is used for this type.</span>}
         </div>
         <div className="control">
-          <div className="control-title"><PhotographIcon /><label htmlFor="sizing-select" className="title">Image Size</label></div>
-          <select id="sizing-select" className="subtitle dropdown" value={effectiveSizing} disabled={!isManga}
+          <label htmlFor="sizing-select" className="menu-label">Image Size</label>
+          <Select id="sizing-select" wrapClassName="w-full" value={effectiveSizing} disabled={!isManga}
             onChange={(e) => updateReaderSettings({ imageSizing: e.currentTarget.value as ImageSizing })}>
             {Object.values(ImageSizing).filter((s) => isManga || s === ImageSizing.original)
-              .map((s) => <option className="subtitle" value={s} key={s}>{s}</option>)}
-          </select>
+              .map((s) => <option value={s} key={s}>{s}</option>)}
+          </Select>
         </div>
         <div className="control">
-          <div className="control-title"><ColorSwatchIcon /><label htmlFor="theme-select" className="title">Colour Theme</label></div>
-          <select id="theme-select" className="subtitle dropdown w-full" value={readerSettings.colourTheme}
-            onChange={(e) => updateReaderSettings({ colourTheme: e.currentTarget.value })}>
-            {Object.keys(colourThemes).map((t) => <option className="subtitle" value={t} key={t}>{t}</option>)}
-          </select>
+          <label htmlFor="theme-select" className="menu-label">Colour Theme</label>
+          <ThemePicker id="theme-select" fullWidth value={readerSettings.colourTheme} onChange={(name) => updateReaderSettings({ colourTheme: name })} />
         </div>
-        <div>
-          <button type="button" onClick={() => setIsOpenHotKeys(true)} className="btn w-full sm:w-auto">HotKeys</button>
+        <div className="coarse-hide">
+          <button type="button" onClick={() => setIsOpenHotKeys(true)} className="btn w-full">Keyboard shortcuts</button>
           <Modal title="HotKeys" isOpen={isOpenHotKeys} setIsOpen={setIsOpenHotKeys} buttonMsg="Close">
             <HotKeys settings={keyBindings} setSettings={setKeyBindings} />
           </Modal>
         </div>
-        <div className="regular flex min-h-11 items-center">
+        <div className="flex min-h-11 items-center text-[15px]">
           <input type="checkbox" className="switch" id="autoLoadChapter" checked={readerSettings.autoLoadChapter}
             onChange={() => updateReaderSettings({ autoLoadChapter: !readerSettings.autoLoadChapter })} />
           <label htmlFor="autoLoadChapter" className="flex min-h-11 cursor-pointer items-center px-2">Autoload next/previous chapters</label>
         </div>
-        <div className="control-title">
-          <button type="button" aria-label="Share this page" className="icon-btn" onClick={() => setIsOpenShare(true)}><ShareIcon /></button>
+        <div>
+          <button type="button" className="btn w-full" onClick={() => setIsOpenShare(true)}><ShareIcon /> Share this page</button>
           <Modal title="Share" isOpen={isOpenShare} setIsOpen={setIsOpenShare} buttonMsg="Close"><Share /></Modal>
         </div>
       </div>

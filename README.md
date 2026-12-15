@@ -31,3 +31,15 @@ elsewhere, copy it to the server as a new release directory, point the
 `current` symlink at it, reload nginx, and verify `/healthz`, `/`, a
 title page, and a chapter page before considering it live. Keep the
 previous release directory for rollback.
+
+## SEO / discoverability
+
+- `public/sitemap.xml` is committed (home + every `/manga/<slug>`).
+  Regenerate after adding/removing titles: `npm run sitemap`, then commit.
+  `public/robots.txt` references it and disallows `/read/`.
+- `npm run build` also runs `scripts/prerender.mjs`, which writes
+  `dist/manga/<slug>/index.html` landing pages (per-title meta/OG/JSON-LD +
+  `<noscript>` synopsis and chapter links) fetched from the files host.
+  It degrades gracefully: if the files host is unreachable the build still
+  succeeds without prerendered pages. nginx `try_files $uri $uri/ /index.html`
+  serves them; chapter pages are `noindex` via Helmet.

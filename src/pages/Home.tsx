@@ -17,6 +17,7 @@ export default function Home() {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [sort, setSort] = useState<Sort>('title');
+  const [query, setQuery] = useState('');
   const progress = loadProgress();
   const load = useCallback(async (signal: AbortSignal) => {
     setState({ status: 'loading' });
@@ -57,28 +58,32 @@ export default function Home() {
       sort === 'chapters' ? b.chapters - a.chapters
       : sort === 'recent' ? (progress[b.mangafile]?.updatedAt || 0) - (progress[a.mangafile]?.updatedAt || 0)
       : a.title.localeCompare(b.title);
-    return state.groups.map(([g, ts]) => [g, [...ts].sort(by)] as [string, Card[]]);
-  }, [state, sort, progress]);
+    const q = query.trim().toLowerCase();
+    return state.groups
+      .map(([g, ts]) => [g, ts.filter((t) => !q || t.title.toLowerCase().includes(q)).sort(by)] as [string, Card[]])
+      .filter(([, ts]) => ts.length > 0);
+  }, [state, sort, progress, query]);
 
   if (state.status === 'error') return <ErrorState message={state.message} onRetry={() => setAttempt((a) => a + 1)} />;
-  const total = groups.reduce((n, [, ts]) => n + ts.length, 0);
+  const total = state.status === 'ready' ? state.groups.reduce((n, [, ts]) => n + ts.length, 0) : 0;
   const reading = Object.keys(progress).length;
-  const totalChapters = groups.reduce((n, [, ts]) => n + ts.reduce((m, t) => m + t.chapters, 0), 0);
+  const totalChapters = state.status === 'ready' ? state.groups.reduce((n, [, ts]) => n + ts.reduce((m, t) => m + t.chapters, 0), 0) : 0;
   return (
     <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 text-secondaryColour">
-      <Helmet><title>Home | Carrot Reader</title></Helmet>
+      <Helmet>
+        <title>KaratsubaScans — Read Manga Online | Carrot Reader</title>
+        <meta name="description" content="KaratsubaScans scanlations, free to read online in the Carrot manga reader. Girl's Last Tour, Mob Psycho 100 and more translated manga." />
+        <link rel="canonical" href="https://karatsubascans.com/" />
+      </Helmet>
       <div className="nav-spacer" />
       {/* Hero */}
-      <section className="relative overflow-hidden rounded-cardlg mt-4 sm:mt-6 px-5 py-8 sm:px-10 sm:py-10"
+      <section className="relative overflow-hidden rounded-cardlg mt-4 sm:mt-6 px-5 py-6 sm:px-10 sm:py-9"
         style={{ background: 'linear-gradient(120deg, color-mix(in srgb, var(--accent) 22%, var(--panelBackgroundColour)), var(--panelBackgroundColour) 60%)', boxShadow: 'var(--shadow-md)' }}>
-        <img src={Logo} alt="" width={150} height={150} aria-hidden="true"
-          className="pointer-events-none absolute right-0 -bottom-6 w-24 h-24 opacity-20 sm:-right-4 sm:-bottom-8 sm:w-[150px] sm:h-[150px] sm:opacity-40"
-          style={{ animation: 'float-slow 6s ease-in-out infinite' }} />
         <p className="eyebrow">KaratsubaScans</p>
-        <h1 className="heading mt-1" style={{ fontSize: 'clamp(2rem, 5vw, 3rem)' }}>
+        <h1 className="heading mt-1" style={{ fontSize: 'clamp(1.65rem, 4.5vw, 2.6rem)' }}>
           Read your favourite<br />manga with ease<span style={{ color: 'var(--accent-strong)' }}>.</span>
         </h1>
-        <p className="regular mt-3 max-w-xl opacity-80">
+        <p className="regular mt-2 max-w-xl opacity-80">
           {state.status === 'ready'
             ? `${total} title${total === 1 ? '' : 's'} in the library${reading ? ` · ${reading} in progress` : ''}. Pick up right where you left off.`
             : 'Loading the library…'}
@@ -92,9 +97,13 @@ export default function Home() {
         )}
       </section>
 
-      <div className="flex flex-wrap items-center gap-3 pt-8 pb-2">
+      <div className="flex flex-wrap items-center gap-3 pt-7 pb-2">
         <h2 className="title">Library</h2>
-        <div className="ml-auto flex max-w-full items-center gap-2 overflow-x-auto no-scrollbar" role="group" aria-label="Sort titles">
+        <label className="sr-only" htmlFor="search">Search titles</label>
+        <input id="search" type="search" placeholder="Search titles…" value={query}
+          onChange={(e) => setQuery(e.currentTarget.value)}
+          className="dropdown order-3 w-full sm:order-none sm:ml-2 sm:w-52" style={{ paddingRight: '0.75rem' }} />
+        <div className="fade-edge ml-auto flex max-w-full items-center gap-2 overflow-x-auto no-scrollbar pr-6 sm:pr-0" role="group" aria-label="Sort titles">
           {([['title', 'A–Z'], ['recent', 'Recently read'], ['chapters', 'Most chapters']] as [Sort, string][]).map(([v, label]) => (
             <button key={v} type="button" aria-pressed={sort === v} onClick={() => setSort(v)}
               className={`btn flex-none px-3 sm:px-4 ${sort === v ? 'btn-accent' : ''}`} style={{ minHeight: 44 }}>{label}</button>
@@ -111,7 +120,8 @@ export default function Home() {
       ) : groups.length === 0 ? (
         <div className="py-16 text-center" style={{ animation: 'pop-in var(--dur-slow) var(--ease-spring) both' }}>
           <img src={Logo} alt="" width={72} height={72} className="mx-auto opacity-60" />
-          <p className="regular pt-4">No titles found yet.</p>
+          <p className="regular pt-4">{query ? `No titles match “${query}”.` : 'No titles found yet.'}</p>
+          {query && <button type="button" className="btn mt-3" onClick={() => setQuery('')}>Clear search</button>}
         </div>
       ) : (
         groups.map(([group, titles]) => (
@@ -128,42 +138,46 @@ export default function Home() {
                 const p = progress[item.mangafile];
                 const pct = p && item.chapters ? Math.min(100, Math.round(((p.chapter + 1) / item.chapters) * 100)) : 0;
                 return (
-                  <Reveal key={item.mangafile} delay={Math.min(i, 9) * 60} className="h-full">
-                    <article className="group relative flex h-full flex-col overflow-hidden rounded-card bg-panelBackgroundColour"
+                  <Reveal key={item.mangafile} delay={Math.min(i, 9) * 60}>
+                    <article className="group relative overflow-hidden rounded-card bg-panelBackgroundColour"
                       style={{ boxShadow: 'var(--shadow-sm)', transition: 'transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out)' }}
-                      onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-6px)'; e.currentTarget.style.boxShadow = 'var(--shadow-lg)'; }}
+                      onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-5px)'; e.currentTarget.style.boxShadow = 'var(--shadow-lg)'; }}
                       onMouseLeave={(e) => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = 'var(--shadow-sm)'; }}>
                       <Link to={`/manga/${item.mangafile}`} className="block" aria-label={`${item.title}${item.chapters ? `, ${item.chapters} chapters` : ''}`}>
                         <span className="relative block aspect-[2/3] overflow-hidden">
                           <img src={item.image} alt={`${item.title} cover`} loading="lazy" decoding="async" referrerPolicy="no-referrer"
                             width={400} height={600}
-                            className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out2 group-hover:scale-110 group-active:scale-105"
+                            className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out2 group-hover:scale-105 group-active:scale-[1.02]"
                             onError={(e) => { if (e.currentTarget.src !== window.location.origin + PLACEHOLDER_IMG) e.currentTarget.src = PLACEHOLDER_IMG; }} />
                           <span aria-hidden="true" className="card-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent" />
-                          <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/75 via-black/30 to-transparent" />
+                          <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/80 via-black/35 to-transparent" />
                           {item.latest && (
                             <span className="chip absolute right-2 top-2" style={{ background: 'rgb(0 0 0 / 0.55)', color: '#fff', borderColor: 'transparent', backdropFilter: 'blur(6px)' }}>
-                              Ch. {item.latest}
+                              Latest ch. {item.latest}
                             </span>
                           )}
-                          <span className="absolute inset-x-0 bottom-0 p-3 text-white">
-                            <span className="clamp-2 block font-bold leading-snug" style={{ textShadow: '0 1px 8px rgb(0 0 0 / 0.6)' }}>{item.title}</span>
-                            <span className="block text-xs font-semibold opacity-85">
-                              {item.chapters ? `${item.chapters} chapter${item.chapters === 1 ? '' : 's'}` : ' '}
+                          <span className={`absolute inset-x-0 bottom-0 p-3 text-white ${p ? 'pb-14' : ''}`}>
+                            <span className="clamp-2 block text-[15px] font-bold leading-snug" style={{ textShadow: '0 1px 8px rgb(0 0 0 / 0.6)' }}>{item.title}</span>
+                            <span className="block pt-0.5 text-xs font-semibold opacity-85">
+                              {item.chapters ? `${item.chapters} chapter${item.chapters === 1 ? '' : 's'}` : '\u00a0'}
+                              {p ? ` · ${pct}% read` : ''}
                             </span>
                           </span>
                         </span>
                       </Link>
                       {p && (
-                        <div className="mt-auto p-3 pt-2.5">
-                          <div className="mb-2 h-1.5 overflow-hidden rounded-full" style={{ background: 'color-mix(in srgb, var(--primaryColour) 15%, transparent)' }}
-                            role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${item.title} reading progress`}>
-                            <div className="h-full rounded-full" style={{ width: `${Math.max(pct, 4)}%`, minWidth: '0.75rem', background: 'linear-gradient(90deg, #fbbf24, var(--accent-strong))', transition: 'width 700ms var(--ease-out)' }} />
-                          </div>
-                          <Link to={`/read/${item.mangafile}/${p.chapter + 1}/${p.page + 1}`} className="btn btn-accent w-full">
+                        <>
+                          <Link to={`/read/${item.mangafile}/${p.chapter + 1}/${p.page + 1}`}
+                            aria-label={`Continue ${item.title} chapter ${p.chapter + 1}`}
+                            className="btn btn-accent absolute inset-x-3 bottom-3 min-h-10"
+                            style={{ boxShadow: 'var(--shadow-accent)' }}>
                             Continue ch. {p.chapter + 1}
                           </Link>
-                        </div>
+                          <div className="absolute inset-x-0 bottom-0 h-1" style={{ background: 'rgb(0 0 0 / 0.35)' }}
+                            role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${item.title} reading progress`}>
+                            <div className="h-full" style={{ width: `${Math.max(pct, 3)}%`, background: 'linear-gradient(90deg, #fbbf24, var(--accent-strong))', transition: 'width 700ms var(--ease-out)' }} />
+                          </div>
+                        </>
                       )}
                     </article>
                   </Reveal>

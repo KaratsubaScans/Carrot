@@ -17,6 +17,7 @@ export default function Manga() {
   const [attempt, setAttempt] = useState(0);
   const [desc, setDesc] = useState(false);
   const [jump, setJump] = useState('');
+  const [showFullDesc, setShowFullDesc] = useState(false);
   useEffect(() => {
     if (!isValidMangafile(mangafile)) { setState({ status: 'notfound' }); return; }
     const ctrl = new AbortController();
@@ -45,7 +46,27 @@ export default function Manga() {
     ? state.chapters.findIndex((c) => Number(c.label) === Number(jump)) : -1;
   return (
     <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 text-secondaryColour">
-      <Helmet><title>{state.status === 'ready' ? state.metadata.title : 'Manga'} | Carrot Reader</title></Helmet>
+      <Helmet>
+        <title>{state.status === 'ready' ? `Read ${state.metadata.title} online | KaratsubaScans` : 'Manga | KaratsubaScans'}</title>
+        {state.status === 'ready' && <>
+          <meta name="description" content={(state.metadata.description || `Read ${state.metadata.title} chapters online free at KaratsubaScans.`).replace(/\s+/g, ' ').slice(0, 155)} />
+          <link rel="canonical" href={`https://karatsubascans.com/manga/${mangafile}`} />
+          <meta property="og:type" content="book" />
+          <meta property="og:title" content={`Read ${state.metadata.title} online | KaratsubaScans`} />
+          <meta property="og:url" content={`https://karatsubascans.com/manga/${mangafile}`} />
+          <meta property="og:image" content={cover} />
+          <meta property="og:image:alt" content={`${state.metadata.title} cover`} />
+          <meta name="twitter:title" content={`Read ${state.metadata.title} online | KaratsubaScans`} />
+          <meta name="twitter:image" content={cover} />
+          <script type="application/ld+json">{JSON.stringify({
+            '@context': 'https://schema.org', '@type': 'ComicSeries',
+            name: state.metadata.title, description: state.metadata.description || '',
+            image: cover, url: `https://karatsubascans.com/manga/${mangafile}`,
+            numberOfEpisodes: total,
+            publisher: { '@type': 'Organization', name: 'KaratsubaScans', url: 'https://karatsubascans.com' },
+          })}</script>
+        </>}
+      </Helmet>
       <div className="nav-spacer" />
       <Link to="/" className="link-underline mt-4 inline-flex min-h-11 items-center gap-1 font-semibold">
         <span aria-hidden="true">←</span> Library
@@ -66,32 +87,38 @@ export default function Manga() {
               style={{ filter: 'blur(28px) saturate(1.3)', opacity: 0.55 }} />
             <div aria-hidden="true" className="absolute inset-0"
               style={{ background: 'linear-gradient(100deg, color-mix(in srgb, var(--panelBackgroundColour) 92%, transparent) 30%, color-mix(in srgb, var(--panelBackgroundColour) 55%, transparent))' }} />
-            <div className="relative flex flex-col gap-5 p-5 sm:flex-row sm:gap-6 sm:p-8">
+            <div className="relative grid grid-cols-[7rem_1fr] gap-x-4 gap-y-3 p-4 sm:grid-cols-[13rem_1fr] sm:gap-x-6 sm:p-8">
               <img src={cover} alt={`${state.metadata.title} cover`}
                 loading="eager" decoding="async" referrerPolicy="no-referrer" width={288} height={432}
-                className="w-40 shrink-0 self-center rounded-card object-cover aspect-[2/3] sm:w-56 sm:self-start"
+                className="row-span-2 w-28 rounded-card object-cover aspect-[2/3] sm:w-52"
                 style={{ boxShadow: 'var(--shadow-lg)', animation: 'pop-in var(--dur-slow) var(--ease-spring) both' }}
                 onError={(e) => { if (e.currentTarget.src !== window.location.origin + PLACEHOLDER_IMG) e.currentTarget.src = PLACEHOLDER_IMG; }} />
               <div className="min-w-0 flex-1" style={{ animation: 'rise-in var(--dur-slow) var(--ease-out) 80ms both' }}>
                 <p className="eyebrow">{state.metadata.group || 'KaratsubaScans'}{state.metadata.type ? ` · ${state.metadata.type}` : ''}</p>
-                <h1 className="heading mt-1" style={{ fontSize: 'clamp(1.8rem, 4.5vw, 2.8rem)' }}>{state.metadata.title}</h1>
+                <h1 className="heading mt-1" style={{ fontSize: 'clamp(1.45rem, 4vw, 2.5rem)' }}>{state.metadata.title}</h1>
                 {state.metadata.author && <p className="subtitle pt-1">by {state.metadata.author}</p>}
-                <div className="flex flex-wrap gap-2 pt-4">
+                <div className="flex flex-wrap gap-1.5 pt-3">
                   <span className="chip">{total} chapter{total === 1 ? '' : 's'}</span>
                   {total > 0 && <span className="chip">Latest: ch. {state.chapters[total - 1].label}</span>}
                   {progress && <span className="chip">Progress: {pct}%</span>}
                 </div>
-                <p className="regular max-w-2xl pt-4">{state.metadata.description || 'No description available.'}</p>
+              </div>
+              <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2">
+                <p className={`regular max-w-2xl ${showFullDesc ? '' : 'clamp-4'}`}>{state.metadata.description || 'No description available.'}</p>
+                {(state.metadata.description?.length || 0) > 280 && (
+                  <button type="button" className="link-underline min-h-11 font-semibold text-sm" aria-expanded={showFullDesc}
+                    onClick={() => setShowFullDesc((v) => !v)}>{showFullDesc ? 'Show less' : 'Read more'}</button>
+                )}
                 {progress && (
                   <div className="mt-4 h-2 max-w-md overflow-hidden rounded-full" style={{ background: 'color-mix(in srgb, var(--primaryColour) 15%, transparent)' }}
                     role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Reading progress">
                     <div className="h-full rounded-full" style={{ width: `${pct}%`, background: 'linear-gradient(90deg, #fbbf24, var(--accent-strong))', transition: 'width 700ms var(--ease-out)' }} />
                   </div>
                 )}
-                <div className="flex flex-col gap-3 pt-5 sm:flex-row sm:flex-wrap">
+                <div className="flex flex-col gap-2.5 pt-4 sm:flex-row sm:flex-wrap">
                   {progress ? (
                     <Link className="btn btn-accent w-full sm:w-auto" to={`/read/${mangafile}/${progress.chapter + 1}/${progress.page + 1}`}>
-                      Continue chapter {state.chapters[progress.chapter]?.label ?? progress.chapter + 1}, page {progress.page + 1}
+                      Continue ch. {state.chapters[progress.chapter]?.label ?? progress.chapter + 1} · p. {progress.page + 1}
                     </Link>
                   ) : total > 0 && (
                     <Link className="btn btn-accent w-full sm:w-auto" to={`/read/${mangafile}/1/1`}>Start reading</Link>
@@ -106,16 +133,16 @@ export default function Manga() {
 
           {/* Sticky chapter toolbar */}
           <div className="glass sticky z-20 -mx-2 mt-8 flex flex-wrap items-center gap-3 rounded-card px-4 py-2"
-            style={{ top: 'calc(3.75rem + env(safe-area-inset-top))', boxShadow: 'var(--shadow-md)', border: '1px solid var(--hairline)' }}>
-            <h2 className="title">Chapters <span className="opacity-60">({total})</span></h2>
+            style={{ top: 'calc(3.5rem + env(safe-area-inset-top))', boxShadow: 'var(--shadow-md)', border: '1px solid var(--hairline)' }}>
+            <h2 className="text-base font-bold sm:text-lg">Chapters <span className="opacity-60">({total})</span></h2>
             <button type="button" className="btn" aria-pressed={desc} onClick={() => setDesc((d) => !d)}>
               <span aria-hidden="true" className="inline-block transition-transform duration-300 ease-spring" style={{ transform: desc ? 'rotate(180deg)' : 'none' }}>↓</span>
               {desc ? 'Newest first' : 'Oldest first'}
             </button>
             <span className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none">
-              <label className="subtitle" htmlFor="jump">Jump to</label>
+              <label className="hidden text-sm opacity-70 sm:block" htmlFor="jump">Jump to</label>
               <input id="jump" inputMode="numeric" placeholder="Ch. #"
-                className="dropdown w-20 min-w-0 sm:w-24" value={jump} onChange={(e) => setJump(e.currentTarget.value)} />
+                className="dropdown w-[4.5rem] min-w-0 sm:w-24" value={jump} onChange={(e) => setJump(e.currentTarget.value)} />
               {jumpIdx >= 0 && (
                 <Link className="btn btn-accent" style={{ animation: 'pop-in var(--dur) var(--ease-spring) both' }}
                   to={`/read/${mangafile}/${jumpIdx + 1}/1`}>Go</Link>
@@ -140,14 +167,14 @@ export default function Manga() {
                     }}
                     onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px) translateX(2px)'; e.currentTarget.style.opacity = '1'; }}
                     onMouseLeave={(e) => { e.currentTarget.style.transform = ''; e.currentTarget.style.opacity = read ? '0.62' : '1'; }}>
-                    <span aria-hidden="true" className="flex h-8 w-8 flex-none items-center justify-center rounded-full text-sm font-extrabold"
+                    <span aria-hidden="true" className="flex h-9 min-w-9 flex-none items-center justify-center rounded-full px-1 text-xs font-extrabold"
                       style={current
                         ? { background: 'var(--accent)', color: 'var(--accent-ink)' }
                         : { background: 'color-mix(in srgb, var(--primaryColour) 10%, transparent)' }}>
                       {read ? '✓' : c.label}
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate font-semibold">Chapter {c.label}</span>
+                      <span className="block truncate text-[15px] font-semibold">Chapter {c.label}</span>
                       <span className="block text-xs font-semibold" style={{ color: current ? 'var(--accent-strong)' : undefined, opacity: current ? 1 : 0.65 }}>
                         {current ? `Reading · page ${progress.page + 1}` : read ? 'Read' : 'Unread'}
                       </span>

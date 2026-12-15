@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import Logo from 'assets/logo/logo.svg';
 import './Layout.css';
 import useTheme from 'hooks/useTheme';
-import colourThemes from 'types/theme.types';
+import ThemePicker from 'components/ThemePicker';
 import { StorageKey } from 'types/reader.types';
 import { safeGet, safeSet } from 'utils/storage';
 
@@ -37,13 +37,13 @@ export default function Layout({ children }: { children: ReactNode }) {
       {!isReader && (
         <header className={`nav glass ${scrolled ? 'is-scrolled' : ''}`}>
           <div className="nav-inner">
-            <Link to="/" aria-label="Carrot home" className="brand flex items-center gap-3 min-h-11">
-              <img src={Logo} alt="" width={44} height={44} className="brand-logo" />
+            <Link to="/" aria-label="Carrot home" className="brand flex items-center gap-2.5 min-h-11">
+              <img src={Logo} alt="" width={38} height={38} className="brand-logo" />
               <span className="leading-tight">
                 <span className="brand-word block text-lg font-extrabold tracking-tight text-primaryColour">
                   Carrot<span style={{ color: 'var(--accent-strong)' }}>.</span>
                 </span>
-                <span className="hidden sm:block text-xs font-semibold uppercase tracking-widest opacity-70">
+                <span className="hidden sm:block text-[11px] font-semibold uppercase tracking-widest opacity-70">
                   KaratsubaScans Reader
                 </span>
               </span>
@@ -52,11 +52,7 @@ export default function Layout({ children }: { children: ReactNode }) {
               <Link to="/" className={`link-underline min-h-11 inline-flex items-center px-2 font-semibold ${pathname === '/' ? 'is-active' : ''}`}>
                 Library
               </Link>
-              <label className="sr-only" htmlFor="header-theme">Colour theme</label>
-              <select id="header-theme" className="dropdown max-w-[6.75rem] sm:max-w-none" value={theme}
-                onChange={(e) => changeTheme(e.currentTarget.value)}>
-                {Object.keys(colourThemes).map((t) => <option value={t} key={t}>{t}</option>)}
-              </select>
+              <ThemePicker id="header-theme" compact value={theme} onChange={changeTheme} />
             </nav>
           </div>
         </header>

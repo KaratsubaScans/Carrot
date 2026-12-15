@@ -22,7 +22,12 @@ export default function Reader() {
   const navigate = useNavigate();
   const [load, setLoad] = useState<LoadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const [settings, setSettings] = useState<ReaderSettings>(loadSettings);
+  const [settings, setSettings] = useState<ReaderSettings>(() => {
+    const loaded = loadSettings();
+    // Start with the menu closed on phones: it would cover most of the page.
+    // (Initial state only — the stored preference is not overwritten.)
+    return typeof window !== 'undefined' && window.innerWidth < 768 ? { ...loaded, menuOpen: false } : loaded;
+  });
   const [keyBindings, setKeyBindingsState] = useState<KeyBindings>(loadKeyBindings);
   const [page, setPage] = useState(0);
   const [failedPages, setFailedPages] = useState<Set<number>>(new Set());
@@ -231,7 +236,10 @@ export default function Reader() {
 
   return (
     <div>
-      <Helmet><title>{metadata?.title || 'Manga'} | Carrot Reader</title></Helmet>
+      <Helmet>
+        <title>{metadata?.title ? `${metadata.title} chapter ${chapters[chapterIndex]?.label ?? chapterIndex + 1} | KaratsubaScans` : 'Reader | KaratsubaScans'}</title>
+        <meta name="robots" content="noindex, follow" />
+      </Helmet>
       <MangaControl
         mangaName={metadata?.title || 'Manga'} mangafile={mangafile} mangaType={metadata?.type}
         readerSettings={settings} updateReaderSettings={updateSettings}
@@ -317,7 +325,7 @@ export default function Reader() {
         {ready && pages.length > 0 && mode === ReaderMode.longStrip && (
           <div className="end-card" onMouseDown={(e) => e.stopPropagation()}>
             <p className="eyebrow">End of chapter {chapters[chapterIndex]?.label}</p>
-            <p className="title pt-1">{metadata?.title}</p>
+            <p className="pt-1 text-lg font-bold">{metadata?.title}</p>
             <div className="flex flex-wrap justify-center gap-3 pt-4">
               {chapterIndex > 0 && <button type="button" className="btn" onClick={() => void previousChapter()}>← Previous chapter</button>}
               <Link className="btn" to={`/manga/${mangafile}`}>All chapters</Link>
@@ -338,17 +346,17 @@ export default function Reader() {
             aria-valuemax={pages.length} aria-label={`Page ${page + 1} of ${pages.length}`}>
             <div style={{ width: `${((page + 1) / pages.length) * 100}%` }} />
           </div>
-          <div className={`reader-bar glass ${barVisible ? 'is-visible' : ''}`}
+          <div className={`reader-bar glass ${barVisible && !settings.menuOpen ? 'is-visible' : ''}`}
             onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
             <button type="button" className="icon-btn" aria-label="Previous page" onClick={() => previousPage()}>‹</button>
-            <span className="min-w-16 sm:min-w-24 text-center font-bold tabular-nums" aria-live="polite">
+            <span className="min-w-14 sm:min-w-20 text-center text-[15px] font-bold tabular-nums whitespace-nowrap" aria-live="polite">
               {page + 1} <span className="opacity-60">/ {pages.length}</span>
             </span>
             <button type="button" className="icon-btn" aria-label="Next page" onClick={() => nextPage()}>›</button>
             <span className="hidden sm:block h-6 w-px" style={{ background: 'var(--hairline)' }} aria-hidden="true" />
             <span className="hidden sm:block subtitle">Ch. {chapters[chapterIndex]?.label}</span>
             {chapterIndex + 1 < chapters.length && (
-              <button type="button" className="btn btn-accent px-3 sm:px-4" onClick={nextChapter}>Next ch. →</button>
+              <button type="button" className="btn btn-accent flex-none px-3 sm:px-4" onClick={nextChapter}>Next ch. →</button>
             )}
           </div>
         </>

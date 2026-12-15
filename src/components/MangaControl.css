@@ -1,6 +1,6 @@
 .menu {
   @apply w-80 max-w-[85vw];
-  @apply flex flex-col p-6 gap-y-6;
+  @apply flex flex-col p-5 gap-y-5;
   height: 100dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -9,11 +9,11 @@
   box-shadow: var(--shadow-lg);
   transform: translateX(0);
   transition: transform 380ms var(--ease-out), visibility 0s;
-  padding-top: max(1.75rem, env(safe-area-inset-top));
+  padding-top: max(1.25rem, env(safe-area-inset-top));
   padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
 }
 .menu > * { flex: none; }
-.menu .heading { line-height: 1.25; padding-top: 0.15rem; overflow-wrap: anywhere; }
+
 .menu-closed {
   /* Fully off-canvas including shadow/border: no sliver. */
   transform: translateX(calc(-100% - 3rem));
@@ -37,7 +37,7 @@
 /* Wrapper never paints or blocks: only the menu and toggle do. */
 .menuWrapper { @apply fixed inset-y-0 left-0 z-30; pointer-events: none; }
 .control-title { @apply flex flex-row gap-x-2 content-center items-center; }
-.control { @apply flex flex-col gap-y-2; }
+.control { @apply flex flex-col gap-y-1.5; }
 .menu-toggle {
   background: var(--glass);
   backdrop-filter: blur(12px) saturate(1.4);
