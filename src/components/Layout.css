@@ -25,4 +25,4 @@
 .brand-word { transition: letter-spacing var(--dur) var(--ease-out), color var(--dur) var(--ease-out); }
 .brand:hover .brand-word { letter-spacing: 0.01em; }
 .footer-link { transition: color var(--dur) var(--ease-out), transform var(--dur-fast) var(--ease-spring); }
-.footer-link:hover { color: var(--accent-strong); }
+.footer-link:hover { color: var(--accent-text); }

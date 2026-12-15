@@ -1,13 +1,13 @@
-import { useState } from 'react';
+import { Suspense, lazy, memo, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ReaderSettings, ReaderMode, KeyBindings, ImageSizing, Chapter, Page } from 'types/reader.types';
 import Select from './Select';
-import ThemePicker from './ThemePicker';
+const ThemePicker = lazy(() => import('./ThemePicker'));
 import 'components/MangaControl.css';
 import { LeftArrowIcon, RightArrowIcon, ShareIcon, ChevronLeftIcon, ChevronRightIcon } from 'components/Icons';
-import Modal from './Modal';
-import HotKeys from './HotKeys';
-import Share from './Share';
+const Modal = lazy(() => import('./Modal'));
+const HotKeys = lazy(() => import('./HotKeys'));
+const Share = lazy(() => import('./Share'));
 
 type Props = {
   mangaName: string; mangafile: string; mangaType?: string;
@@ -20,26 +20,41 @@ type Props = {
   page: number; pages: Page[];
   nextPage: () => void; previousPage: () => void; updatePage: (n: number) => void;
 };
-export default function MangaControl(props: Props) {
+function MangaControl(props: Props) {
   const { readerSettings, updateReaderSettings, keyBindings, setKeyBindings, chapter, chapters, updateChapter, page, pages, updatePage, mangaType } = props;
   const [isOpenHotKeys, setIsOpenHotKeys] = useState(false);
   const [isOpenShare, setIsOpenShare] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const open = readerSettings.menuOpen;
+  // inert while closed: focusable children leave tab order + a11y tree.
+  useEffect(() => {
+    const el = menuRef.current as (HTMLDivElement & { inert?: boolean }) | null;
+    if (el) el.inert = !open;
+    if (!open && el?.contains(document.activeElement)) toggleRef.current?.focus();
+  }, [open]);
+  const closeMenu = () => {
+    updateReaderSettings({ menuOpen: false });
+    toggleRef.current?.focus();
+  };
   const isManga = mangaType === 'manga';
   const effectiveMode = isManga ? readerSettings.readerMode : ReaderMode.longStrip;
   const effectiveSizing = isManga ? readerSettings.imageSizing : ImageSizing.original;
   return (
     <div className="menuWrapper">
       <div className="menu-toggle-wrap" style={{ transform: readerSettings.menuOpen ? 'translateX(min(20rem, 85vw))' : 'translateX(0)' }}>
-        <button type="button" aria-label={readerSettings.menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={readerSettings.menuOpen}
+        <button ref={toggleRef} type="button" aria-label={readerSettings.menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={readerSettings.menuOpen} aria-controls="reader-menu"
           onClick={() => updateReaderSettings({ menuOpen: !readerSettings.menuOpen })}
           className="menu-toggle p-2 rounded-full icon-btn">
           {readerSettings.menuOpen ? <LeftArrowIcon /> : <RightArrowIcon />}
         </button>
       </div>
-      <div className={`menu glass ${readerSettings.menuOpen ? '' : 'menu-closed'}`} aria-hidden={!readerSettings.menuOpen}>
+      <div ref={menuRef} id="reader-menu" role="region" aria-label="Reader menu"
+        onKeyDown={(e) => { if (e.key === 'Escape' && open && !document.querySelector('[role="dialog"]')) { e.stopPropagation(); closeMenu(); } }}
+        className={`menu glass ${readerSettings.menuOpen ? '' : 'menu-closed'}`}>
         <div>
           <p className="menu-label">Now reading</p>
-          <h2 className="pt-1 text-xl font-bold leading-snug"><Link className="link-underline" to={`/manga/${props.mangafile}`}>{props.mangaName}</Link></h2>
+          <p className="pt-1 text-xl font-bold leading-snug"><Link className="link-underline" to={`/manga/${props.mangafile}/`}>{props.mangaName}</Link></p>
         </div>
         <div className="control">
           <label htmlFor="chapter-select" className="menu-label">Chapter</label>
@@ -54,13 +69,13 @@ export default function MangaControl(props: Props) {
         <div className="control">
           <label htmlFor="page-select" className="menu-label">Page</label>
           <div className="control-title">
-            <button type="button" aria-label="Previous page" className="icon-btn" onClick={props.previousPage}><ChevronLeftIcon /></button>
+            <button type="button" aria-label="Previous page" className="icon-btn" disabled={page <= 0} onClick={props.previousPage}><ChevronLeftIcon /></button>
             <Select id="page-select" wrapClassName="flex-1" value={page} onChange={(e) => updatePage(Number(e.currentTarget.value))}>
               {pages.map((p, i) => <option value={i} key={p.name}>{i + 1}</option>)}
             </Select>
-            <button type="button" aria-label="Next page" className="icon-btn" onClick={props.nextPage}><ChevronRightIcon /></button>
+            <button type="button" aria-label="Next page" className="icon-btn" disabled={pages.length === 0 || page >= pages.length - 1} onClick={props.nextPage}><ChevronRightIcon /></button>
           </div>
-          <div aria-live="polite" className="text-sm opacity-70">Page {pages.length ? page + 1 : 0} of {pages.length}</div>
+          <div className="text-sm text-muted">Page {pages.length ? page + 1 : 0} of {pages.length}</div>
         </div>
         <div className="control">
           <label htmlFor="mode-select" className="menu-label">Reading Mode</label>
@@ -69,7 +84,7 @@ export default function MangaControl(props: Props) {
             {Object.values(ReaderMode).filter((m) => isManga || m === ReaderMode.longStrip)
               .map((m) => <option value={m} key={m}>{m}</option>)}
           </Select>
-          {!isManga && <span className="text-sm opacity-70">Long Strip is used for this type.</span>}
+          {!isManga && <span className="text-sm text-muted">Long Strip is used for this type.</span>}
         </div>
         <div className="control">
           <label htmlFor="sizing-select" className="menu-label">Image Size</label>
@@ -80,14 +95,20 @@ export default function MangaControl(props: Props) {
           </Select>
         </div>
         <div className="control">
-          <label htmlFor="theme-select" className="menu-label">Colour Theme</label>
-          <ThemePicker id="theme-select" fullWidth value={readerSettings.colourTheme} onChange={(name) => updateReaderSettings({ colourTheme: name })} />
+          <span id="theme-select-label" className="menu-label">Colour Theme</span>
+          <Suspense fallback={<button type="button" className="dropdown flex w-full items-center gap-2 pr-8 text-left" aria-labelledby="theme-select-label"><span className="flex-1 truncate">{readerSettings.colourTheme}</span></button>}>
+            <ThemePicker id="theme-select" labelledBy="theme-select-label" fullWidth value={readerSettings.colourTheme} onChange={(name) => updateReaderSettings({ colourTheme: name })} />
+          </Suspense>
         </div>
         <div className="coarse-hide">
           <button type="button" onClick={() => setIsOpenHotKeys(true)} className="btn w-full">Keyboard shortcuts</button>
-          <Modal title="HotKeys" isOpen={isOpenHotKeys} setIsOpen={setIsOpenHotKeys} buttonMsg="Close">
-            <HotKeys settings={keyBindings} setSettings={setKeyBindings} />
-          </Modal>
+          {isOpenHotKeys && (
+            <Suspense fallback={null}>
+              <Modal title="HotKeys" isOpen={isOpenHotKeys} setIsOpen={setIsOpenHotKeys} buttonMsg="Close">
+                <HotKeys settings={keyBindings} setSettings={setKeyBindings} />
+              </Modal>
+            </Suspense>
+          )}
         </div>
         <div className="flex min-h-11 items-center text-[15px]">
           <input type="checkbox" className="switch" id="autoLoadChapter" checked={readerSettings.autoLoadChapter}
@@ -96,9 +117,15 @@ export default function MangaControl(props: Props) {
         </div>
         <div>
           <button type="button" className="btn w-full" onClick={() => setIsOpenShare(true)}><ShareIcon /> Share this page</button>
-          <Modal title="Share" isOpen={isOpenShare} setIsOpen={setIsOpenShare} buttonMsg="Close"><Share /></Modal>
+          {isOpenShare && (
+            <Suspense fallback={null}>
+              <Modal title="Share" isOpen={isOpenShare} setIsOpen={setIsOpenShare} buttonMsg="Close"><Share /></Modal>
+            </Suspense>
+          )}
         </div>
       </div>
     </div>
   );
 }
+
+export default memo(MangaControl);

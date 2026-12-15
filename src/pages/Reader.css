@@ -17,7 +17,7 @@
   max-width: 100%;
   border-radius: 6px;
   overflow: hidden;
-  background: color-mix(in srgb, var(--primaryColour) 8%, var(--panelBackgroundColour));
+  background: color-mix(in srgb, var(--textOnPanel) 8%, var(--panelBackgroundColour));
   box-shadow: var(--shadow-md);
 }
 .page-img {
@@ -45,7 +45,7 @@
 }
 .reader-progress {
   position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 60;
-  background: color-mix(in srgb, var(--primaryColour) 18%, transparent);
+  background: color-mix(in srgb, var(--textOnBackground) 18%, transparent);
   pointer-events: none;
 }
 .reader-progress > div {

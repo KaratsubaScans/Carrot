@@ -21,11 +21,11 @@ export default function Share() {
   };
   return (
     <div className="flex flex-col gap-3 pt-1">
-      <p className="text-sm opacity-75">Anyone with this link lands on this exact page.</p>
+      <p className="text-sm text-muted">Anyone with this link lands on this exact page.</p>
       <div className="flex items-center gap-2">
         <input readOnly value={url} aria-label="Link to this page" onFocus={(e) => e.currentTarget.select()}
           className="h-11 min-w-0 flex-1 rounded-xl border px-3 text-sm"
-          style={{ borderColor: 'var(--hairline)', background: 'var(--backgroundColour)', color: 'var(--primaryColour)' }} />
+          style={{ borderColor: 'var(--hairline)', background: 'var(--backgroundColour)', color: 'var(--textOnBackground)' }} />
         <button type="button" className="btn btn-accent flex-none" onClick={copy}>
           {state === 'copied' ? <CopyLinkSuccessIcon /> : <CopyLinkIcon />}
           {state === 'copied' ? 'Copied' : 'Copy'}

@@ -11,6 +11,10 @@ export default {
         backgroundColour: 'var(--backgroundColour)',
         panelBackgroundColour: 'var(--panelBackgroundColour)',
         accent: 'var(--accent)',
+        textOnBackground: 'var(--textOnBackground)',
+        textOnPanel: 'var(--textOnPanel)',
+        mutedOnBackground: 'var(--mutedOnBackground)',
+        mutedOnPanel: 'var(--mutedOnPanel)',
       },
       boxShadow: {
         sm2: 'var(--shadow-sm)',

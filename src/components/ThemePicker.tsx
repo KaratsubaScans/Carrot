@@ -17,14 +17,14 @@ function Swatches({ name }: { name: string }) {
 
 /** Theme picker: compact button + dropdown panel with colour swatches.
  *  Headless UI Listbox gives full keyboard support (arrows/typeahead/Esc). */
-export default function ThemePicker({ value, onChange, id, compact = false, fullWidth = false }:
-  { value: string; onChange: (name: string) => void; id?: string; compact?: boolean; fullWidth?: boolean }) {
+export default function ThemePicker({ value, onChange, id, compact = false, fullWidth = false, labelledBy }:
+  { value: string; onChange: (name: string) => void; id?: string; compact?: boolean; fullWidth?: boolean; labelledBy?: string }) {
   return (
     <Listbox value={value} onChange={onChange}>
       <div className="relative">
-        <ListboxButton id={id} aria-label={`Colour theme: ${value}`}
+        <ListboxButton id={id} aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : `Colour theme: ${value}`}
           className={`dropdown flex items-center gap-2 pr-8 text-left ${fullWidth ? 'w-full' : 'max-w-[11rem]'}`}
-          style={compact ? { minHeight: 40, height: 40 } : undefined}>
+          style={compact ? { minHeight: 44, height: 44 } : undefined}>
           <Swatches name={value} />
           <span className="flex-1 truncate">{value}</span>
           <svg className="select-chevron" viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -36,13 +36,13 @@ export default function ThemePicker({ value, onChange, id, compact = false, full
           leaveFrom="opacity-100" leaveTo="opacity-0 translate-y-1">
           <ListboxOptions anchor="bottom end"
             className="z-50 mt-2 max-h-80 w-56 overflow-y-auto rounded-card p-1.5 shadow-lg2 focus:outline-none"
-            style={{ background: 'var(--panelBackgroundColour)', border: '1px solid var(--hairline)', color: 'var(--primaryColour)' }}>
+            style={{ background: 'var(--panelBackgroundColour)', border: '1px solid var(--hairline)', color: 'var(--textOnPanel)' }}>
             {Object.keys(colourThemes).map((name) => (
               <ListboxOption key={name} value={name}
-                className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-sm font-semibold data-[focus]:bg-black/10 data-[selected]:text-[var(--accent-strong)]">
+                className="theme-option flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-sm font-semibold">
                 <Swatches name={name} />
                 <span className="flex-1 truncate">{name}</span>
-                {name === value && <span aria-hidden="true">✓</span>}
+                {name === value && <span aria-hidden="true" className="accent-text">✓</span>}
               </ListboxOption>
             ))}
           </ListboxOptions>

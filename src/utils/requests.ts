@@ -9,13 +9,39 @@ const MANGAFILE_RE = /^[a-z0-9][a-z0-9_-]*$/i;
 export function isValidMangafile(name: string | undefined): name is string {
   return !!name && MANGAFILE_RE.test(name) && name !== 'static';
 }
-async function fetchJson(url: string, signal?: AbortSignal): Promise<unknown> {
-  const timeout = AbortSignal.timeout(15000);
-  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+  const ctrl = new AbortController();
+  setTimeout(() => ctrl.abort(), ms);
+  return ctrl.signal;
+}
+async function fetchJsonRaw(url: string): Promise<unknown> {
   // no-cache: revalidate so returning browsers don't keep stale .metadata/listings
-  const res = await fetch(url, { signal: combined, cache: 'no-cache', headers: { Accept: 'application/json' } });
+  const res = await fetch(url, { signal: timeoutSignal(15000), cache: 'no-cache', headers: { Accept: 'application/json' } });
   if (!res.ok) throw new HttpError(res.status, `Request failed (${res.status}) for ${url}`);
   return res.json();
+}
+/* Promise cache (5 min TTL): dedupes concurrent + repeat metadata/chapter/
+ * page-list fetches across Home/Manga/Reader. Caller aborts reject only
+ * that caller's view; the shared request continues for other callers. */
+const CACHE_TTL = 5 * 60 * 1000;
+const cache = new Map<string, { promise: Promise<unknown>; expires: number }>();
+export function clearRequestCache(): void { cache.clear(); }
+async function fetchJson(url: string, signal?: AbortSignal): Promise<unknown> {
+  let entry = cache.get(url);
+  if (!entry || entry.expires <= Date.now()) {
+    const promise = fetchJsonRaw(url);
+    entry = { promise, expires: Date.now() + CACHE_TTL };
+    cache.set(url, entry);
+    promise.catch(() => { if (cache.get(url) === entry) cache.delete(url); });
+  }
+  if (!signal) return entry.promise;
+  if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+  return Promise.race([
+    entry.promise,
+    new Promise<never>((_, reject) => signal.addEventListener('abort',
+      () => reject(new DOMException('Aborted', 'AbortError')), { once: true })),
+  ]);
 }
 interface AutoindexEntry { name: string; type: string }
 function entries(data: unknown): AutoindexEntry[] {
@@ -44,7 +70,7 @@ export async function getMetadata(mangafile: string, signal?: AbortSignal): Prom
     title: str(m.title) || mangafile,
     group: str(m.group), author: str(m.author), description: str(m.description),
     cover_image: safeCoverUrl(str(m.cover_image)),
-    url: str(m.url), type: str(m.type) || 'manga',
+    url: str(m.url), type: (str(m.type) || 'manga').toLowerCase(),
     original: typeof m.original === 'boolean' ? m.original : undefined,
   };
 }

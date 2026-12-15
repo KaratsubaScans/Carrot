@@ -21,7 +21,8 @@ export function loadSettings(): ReaderSettings {
   return {
     readerMode: Object.values(ReaderMode).includes(p.readerMode as ReaderMode) ? p.readerMode as ReaderMode : defaultSettings.readerMode,
     imageSizing: Object.values(ImageSizing).includes(p.imageSizing as ImageSizing) ? p.imageSizing as ImageSizing : defaultSettings.imageSizing,
-    colourTheme: typeof p.colourTheme === 'string' && colourThemes[p.colourTheme] ? p.colourTheme : (safeGet(StorageKey.carrotTheme) && colourThemes[safeGet(StorageKey.carrotTheme) as string] ? safeGet(StorageKey.carrotTheme) as string : 'Light'),
+    // carrotTheme is the single source of truth (header + reader share it).
+    colourTheme: (() => { const t = safeGet(StorageKey.carrotTheme); return t && colourThemes[t] ? t : (typeof p.colourTheme === 'string' && colourThemes[p.colourTheme] ? p.colourTheme : 'Light'); })(),
     menuOpen: typeof p.menuOpen === 'boolean' ? p.menuOpen : defaultSettings.menuOpen,
     autoLoadChapter: typeof p.autoLoadChapter === 'boolean' ? p.autoLoadChapter : defaultSettings.autoLoadChapter,
   };
@@ -31,7 +32,13 @@ export function loadKeyBindings(): KeyBindings {
   const p = parseJson(safeGet(StorageKey.carrotKeyBindings));
   const out = { ...defaultKeyBindings };
   (Object.keys(out) as (keyof KeyBindings)[]).forEach((k) => {
-    if (typeof p[k] === 'string' && (p[k] as string).length === 1) out[k] = p[k] as string;
+    if (typeof p[k] === 'string' && (p[k] as string).length === 1) out[k] = (p[k] as string).toLowerCase();
+  });
+  // Reject duplicates: later fields revert to their default (or a free key).
+  const seen = new Set<string>();
+  (Object.keys(out) as (keyof KeyBindings)[]).forEach((k) => {
+    if (seen.has(out[k])) out[k] = seen.has(defaultKeyBindings[k]) ? '' : defaultKeyBindings[k];
+    if (out[k]) seen.add(out[k]);
   });
   return out;
 }
@@ -41,14 +48,18 @@ export function loadProgress(): Record<string, Progress> {
   for (const [k, v] of Object.entries(p)) {
     if (v && typeof v === 'object') {
       const r = v as Record<string, unknown>;
-      if (Number.isInteger(r.chapter) && Number.isInteger(r.page)) {
-        out[k] = { chapter: r.chapter as number, page: r.page as number, updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : 0 };
+      const clampIdx = (v: unknown) => Number.isInteger(v) ? Math.min(100000, Math.max(0, v as number)) : null;
+      const chapter = clampIdx(r.chapter); const page = clampIdx(r.page);
+      if (chapter !== null && page !== null) {
+        out[k] = { chapter, page, updatedAt: typeof r.updatedAt === 'number' && Number.isFinite(r.updatedAt) && r.updatedAt >= 0 ? r.updatedAt : 0 };
       }
     }
   }
   return out;
 }
 export function saveProgress(mangafile: string, chapter: number, page: number): void {
+  if (!Number.isInteger(chapter) || !Number.isInteger(page) || chapter < 0 || page < 0) return;
+  chapter = Math.min(chapter, 100000); page = Math.min(page, 100000);
   const all = loadProgress();
   all[mangafile] = { chapter, page, updatedAt: Date.now() };
   safeSet(StorageKey.carrotProgress, JSON.stringify(all));

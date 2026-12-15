@@ -6,6 +6,14 @@
 :root {
   --primaryColour: #374151;
   --secondaryColour: #374151;
+  --textOnBackground: #374151;
+  --textOnPanel: #374151;
+  --mutedOnBackground: #4b5563;
+  --mutedOnPanel: #4b5563;
+  --accent-text: #b45309;
+  --accent-text-on-panel: #b45309;
+  --focus-ring: #b45309;
+  --focus-ring-on-panel: #b45309;
   --backgroundColour: #fff;
   --panelBackgroundColour: #F3F4F6;
   /* Brand accent: carrot orange from the logo (matches theme-color).
@@ -24,7 +32,7 @@
   --shadow-accent: 0 8px 24px rgb(245 158 11 / 0.35);
   --radius: 14px;
   --radius-lg: 20px;
-  --hairline: color-mix(in srgb, var(--primaryColour) 16%, transparent);
+  --hairline: color-mix(in srgb, var(--textOnBackground) 22%, transparent);
   --glass: color-mix(in srgb, var(--panelBackgroundColour) 72%, transparent);
 }
 
@@ -37,11 +45,12 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  @apply text-primaryColour bg-backgroundColour min-h-dvh;
+  @apply bg-backgroundColour min-h-dvh;
+  color: var(--textOnBackground);
   background-image:
     radial-gradient(60rem 30rem at 85% -10%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 60%),
     radial-gradient(50rem 26rem at -10% 0%, color-mix(in srgb, var(--panelBackgroundColour) 65%, transparent), transparent 60%),
-    radial-gradient(color-mix(in srgb, var(--primaryColour) 7%, transparent) 1px, transparent 1px);
+    radial-gradient(color-mix(in srgb, var(--textOnBackground) 7%, transparent) 1px, transparent 1px);
   background-size: auto, auto, 22px 22px;
   background-attachment: fixed;
   transition: background-color var(--dur-slow) var(--ease-out), color var(--dur-slow) var(--ease-out);
@@ -51,26 +60,42 @@ body {
 * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--primaryColour) 35%, transparent) transparent; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--primaryColour) 30%, transparent);
+  background: color-mix(in srgb, var(--textOnBackground) 30%, transparent);
   border-radius: 8px; border: 2px solid transparent; background-clip: padding-box;
 }
-::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--primaryColour) 50%, transparent); }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--textOnBackground) 50%, transparent); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
 :focus-visible {
-  outline: 3px solid var(--accent-strong);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
+  box-shadow: 0 0 0 7px var(--focus-ring-on-panel);
   border-radius: 6px;
 }
+.skip-link {
+  position: fixed; left: 1rem; top: -4rem; z-index: 100;
+  padding: 0.65rem 1rem; border-radius: 0 0 12px 12px; font-weight: 700;
+  background: var(--panelBackgroundColour); color: var(--textOnPanel);
+  transition: top var(--dur) var(--ease-out);
+}
+.skip-link:focus-visible { top: 0; }
+/* Panel-surface contexts: text tokens corrected against the panel colour. */
+.panel-surface, .glass { color: var(--textOnPanel); }
+.panel-surface .eyebrow, .glass .eyebrow { color: var(--accent-text-on-panel); }
+.text-muted { color: var(--mutedOnBackground); }
+.panel-surface .text-muted, .glass .text-muted { color: var(--mutedOnPanel); }
+.accent-text { color: var(--accent-text); }
+.panel-surface .accent-text, .glass .accent-text { color: var(--accent-text-on-panel); }
 
 /* ---------- Typography ---------- */
 .heading { @apply text-2xl font-bold; letter-spacing: -0.02em; line-height: 1.15; }
 .title { @apply text-lg font-semibold; letter-spacing: -0.01em; line-height: 1.3; }
 .header { @apply text-base font-semibold; }
 .regular { @apply text-base font-normal; line-height: 1.6; }
-.subtitle { @apply text-sm font-normal; opacity: .75; }
-.eyebrow { @apply text-xs font-bold uppercase; letter-spacing: 0.14em; color: var(--accent-strong); }
+.subtitle { @apply text-sm font-normal; color: var(--mutedOnBackground); }
+.panel-surface .subtitle, .glass .subtitle { color: var(--mutedOnPanel); }
+.eyebrow { @apply text-xs font-bold uppercase; letter-spacing: 0.14em; color: var(--accent-text); }
 .clamp-4 { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
 .clamp-2 {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
@@ -104,7 +129,7 @@ body {
   .btn {
     @apply inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-xl font-semibold text-sm whitespace-nowrap;
     background: var(--panelBackgroundColour);
-    color: var(--primaryColour);
+    color: var(--textOnPanel);
     border: 1px solid var(--hairline);
     box-shadow: var(--shadow-sm);
     transition: transform var(--dur-fast) var(--ease-spring), box-shadow var(--dur) var(--ease-out),
@@ -128,7 +153,7 @@ body {
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
   }
-  .icon-btn:hover { background: color-mix(in srgb, var(--primaryColour) 10%, transparent); transform: translateY(-1px); }
+  .icon-btn:hover { background: color-mix(in srgb, currentColor 12%, transparent); transform: translateY(-1px); }
   .icon-btn:active { transform: scale(0.9); }
   .icon-btn:disabled { opacity: 0.35; pointer-events: none; }
   .icon-btn svg { transition: transform var(--dur) var(--ease-spring); }
@@ -140,7 +165,7 @@ body {
     transition: background-size var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
   }
   .link-underline:hover, .link-underline:focus-visible { background-size: 100% 2px; }
-  .link-underline.is-active { background-size: 100% 2px; color: var(--accent-strong); }
+  .link-underline.is-active { background-size: 100% 2px; color: var(--accent-text); }
 
   .glass {
     background: var(--panelBackgroundColour);
@@ -152,15 +177,16 @@ body {
   .skeleton {
     border-radius: var(--radius);
     background: linear-gradient(100deg,
-      color-mix(in srgb, var(--primaryColour) 10%, var(--panelBackgroundColour)) 40%,
-      color-mix(in srgb, var(--primaryColour) 22%, var(--panelBackgroundColour)) 50%,
-      color-mix(in srgb, var(--primaryColour) 10%, var(--panelBackgroundColour)) 60%);
+      color-mix(in srgb, var(--textOnPanel) 10%, var(--panelBackgroundColour)) 40%,
+      color-mix(in srgb, var(--textOnPanel) 22%, var(--panelBackgroundColour)) 50%,
+      color-mix(in srgb, var(--textOnPanel) 10%, var(--panelBackgroundColour)) 60%);
     background-size: 200% 100%;
     animation: shimmer 1.4s linear infinite;
   }
 
   .dropdown {
-    @apply min-h-11 text-primaryColour rounded-xl;
+    @apply min-h-11 rounded-xl;
+    color: var(--textOnBackground);
     appearance: none; -webkit-appearance: none;
     font-size: 16px; /* >=16px prevents iOS focus zoom */
     font-weight: 600; line-height: 1.2;
@@ -176,23 +202,28 @@ body {
   .select-wrap { position: relative; display: inline-flex; min-width: 0; }
   .select-wrap > select { width: 100%; }
   .select-chevron { position: absolute; right: .65rem; top: 50%; width: 14px; height: 14px; transform: translateY(-50%); pointer-events: none; opacity: .65; }
-  .menu-label { @apply text-xs font-bold uppercase; letter-spacing: .12em; opacity: .65; }
+  .menu-label { @apply text-xs font-bold uppercase; letter-spacing: .12em; color: var(--mutedOnPanel); }
   .dropdown:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
-  .dropdown:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .dropdown:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 1px; border-color: var(--focus-ring); box-shadow: 0 0 0 6px var(--focus-ring-on-panel); }
 
   input[type='checkbox'].switch {
-    appearance: none; width: 48px; height: 28px; flex: none;
+    appearance: none; width: 48px; height: 44px; min-height: 44px; flex: none;
     border-radius: 999px; position: relative; cursor: pointer;
-    background: color-mix(in srgb, var(--primaryColour) 25%, transparent);
+    background: transparent;
+  }
+  input[type='checkbox'].switch::before {
+    content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+    width: 48px; height: 28px; border-radius: 999px;
+    background: color-mix(in srgb, var(--textOnPanel) 30%, transparent);
     transition: background-color var(--dur) var(--ease-out);
   }
   input[type='checkbox'].switch::after {
-    content: ''; position: absolute; top: 3px; left: 3px;
+    content: ''; position: absolute; top: 50%; margin-top: -11px; left: 3px;
     width: 22px; height: 22px; border-radius: 50%;
     background: #fff; box-shadow: var(--shadow-sm);
     transition: transform var(--dur) var(--ease-spring);
   }
-  input[type='checkbox'].switch:checked { background: var(--accent); }
+  input[type='checkbox'].switch:checked::before { background: var(--accent); }
   input[type='checkbox'].switch:checked::after { transform: translateX(20px); }
   input[type='checkbox'].switch:active::after { transform: scale(0.88); }
   input[type='checkbox'].switch:checked:active::after { transform: translateX(20px) scale(0.88); }
@@ -200,7 +231,7 @@ body {
   .chip {
     @apply inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold; min-height: 1.5rem;
     background: color-mix(in srgb, var(--accent) 18%, var(--panelBackgroundColour));
-    color: var(--primaryColour);
+    color: var(--textOnPanel);
     border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   }
 }
@@ -225,3 +256,23 @@ body {
 /* Scrollable strip fade edge */
 .fade-edge { mask-image: linear-gradient(90deg, #000 88%, transparent); -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); }
 @media (min-width: 640px) { .fade-edge { mask-image: none; -webkit-mask-image: none; } }
+
+/* Reveal content must be visible for keyboard focus and print. */
+.reveal:focus-within { opacity: 1; transform: none; }
+@media print {
+  .reveal, .page-enter { opacity: 1 !important; transform: none !important; animation: none !important; }
+  .nav, .menuWrapper, .reader-progress { display: none !important; }
+}
+@media (forced-colors: active) {
+  :focus-visible { outline: 3px solid Highlight; box-shadow: none; }
+  .btn, .chip, .dropdown, .menu, .end-card { border: 1px solid ButtonText; }
+  .btn-accent { forced-color-adjust: none; }
+  .skeleton { background: Canvas; border: 1px solid CanvasText; }
+  .page-num { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+}
+
+.theme-option[data-focus] {
+  background: color-mix(in srgb, var(--textOnPanel) 18%, transparent);
+  outline: 2px solid var(--focus-ring-on-panel); outline-offset: -2px;
+}
+.theme-option[data-selected] { color: var(--accent-text-on-panel); }

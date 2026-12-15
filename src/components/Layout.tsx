@@ -1,11 +1,9 @@
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import Logo from 'assets/logo/logo.svg';
 import './Layout.css';
 import useTheme from 'hooks/useTheme';
-import ThemePicker from 'components/ThemePicker';
-import { StorageKey } from 'types/reader.types';
-import { safeGet, safeSet } from 'utils/storage';
+const ThemePicker = lazy(() => import('components/ThemePicker'));
 
 export default function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
@@ -19,31 +17,34 @@ export default function Layout({ children }: { children: ReactNode }) {
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
-  const changeTheme = (name: string) => {
-    setTheme(name);
-    // Keep reader settings in sync so the reader doesn't revert the theme.
-    try {
-      const raw = safeGet(StorageKey.carrotSettings);
-      const parsed = raw ? JSON.parse(raw) as Record<string, unknown> : {};
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        safeSet(StorageKey.carrotSettings, JSON.stringify({ ...parsed, colourTheme: name }));
-      }
-    } catch { /* storage unavailable */ }
-  };
   // Route-enter animation key: remount per page (not per reader page turn).
   const routeKey = isReader ? pathname.split('/').slice(0, 4).join('/') : pathname;
+  const mainRef = useRef<HTMLElement>(null);
+  const prevRouteKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (prevRouteKey.current === null) { prevRouteKey.current = routeKey; return; }
+    if (prevRouteKey.current === routeKey) return; // reader page turn: no focus move
+    prevRouteKey.current = routeKey;
+    const t = window.setTimeout(() => {
+      const h1 = mainRef.current?.querySelector<HTMLElement>('h1');
+      const target = h1 || mainRef.current;
+      if (target) { target.setAttribute('tabindex', '-1'); target.focus({ preventScroll: true }); }
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [routeKey]);
   return (
     <div className="flex min-h-dvh flex-col">
+      <a href="#main" className="skip-link">Skip to content</a>
       {!isReader && (
         <header className={`nav glass ${scrolled ? 'is-scrolled' : ''}`}>
           <div className="nav-inner">
             <Link to="/" aria-label="Carrot home" className="brand flex items-center gap-2.5 min-h-11">
               <img src={Logo} alt="" width={38} height={38} className="brand-logo" />
               <span className="leading-tight">
-                <span className="brand-word block text-lg font-extrabold tracking-tight text-primaryColour">
-                  Carrot<span style={{ color: 'var(--accent-strong)' }}>.</span>
+                <span className="brand-word block text-lg font-extrabold tracking-tight text-textOnPanel">
+                  Carrot<span style={{ color: 'var(--accent-text-on-panel)' }}>.</span>
                 </span>
-                <span className="hidden sm:block text-[11px] font-semibold uppercase tracking-widest opacity-70">
+                <span className="hidden sm:block text-[11px] font-semibold uppercase tracking-widest text-muted">
                   KaratsubaScans Reader
                 </span>
               </span>
@@ -52,12 +53,14 @@ export default function Layout({ children }: { children: ReactNode }) {
               <Link to="/" className={`link-underline min-h-11 inline-flex items-center px-2 font-semibold ${pathname === '/' ? 'is-active' : ''}`}>
                 Library
               </Link>
-              <ThemePicker id="header-theme" compact value={theme} onChange={changeTheme} />
+              <Suspense fallback={<button type="button" className="dropdown flex items-center gap-2 pr-8 text-left max-w-[11rem]" style={{ minHeight: 44, height: 44 }} aria-label={`Colour theme: ${theme}`}><span className="flex-1 truncate">{theme}</span></button>}>
+                <ThemePicker id="header-theme" compact value={theme} onChange={setTheme} />
+              </Suspense>
             </nav>
           </div>
         </header>
       )}
-      <main key={routeKey} className="page-enter flex-1">{children}</main>
+      <main id="main" ref={mainRef} key={routeKey} tabIndex={-1} className="page-enter flex-1">{children}</main>
       {!isReader && (
         <footer className="mt-16 border-t" style={{ borderColor: 'var(--hairline)' }}>
           <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] flex flex-col sm:flex-row flex-wrap sm:items-center gap-x-6 gap-y-2">

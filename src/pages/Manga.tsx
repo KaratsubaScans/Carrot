@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { Metadata, Chapter } from 'types/reader.types';
 import { getMetadata, getChapters, HttpError, isValidMangafile } from 'utils/requests';
@@ -18,6 +18,10 @@ export default function Manga() {
   const [desc, setDesc] = useState(false);
   const [jump, setJump] = useState('');
   const [showFullDesc, setShowFullDesc] = useState(false);
+  const [jumpError, setJumpError] = useState('');
+  const navigate = useNavigate();
+  // Remove prerendered JSON-LD once mounted; Helmet emits the live copy.
+  useEffect(() => { document.getElementById('ld-comicseries')?.remove(); }, []);
   useEffect(() => {
     if (!isValidMangafile(mangafile)) { setState({ status: 'notfound' }); return; }
     const ctrl = new AbortController();
@@ -45,15 +49,15 @@ export default function Manga() {
   const jumpIdx = state.status === 'ready' && jump
     ? state.chapters.findIndex((c) => Number(c.label) === Number(jump)) : -1;
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 text-secondaryColour">
+    <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 text-textOnBackground">
       <Helmet>
         <title>{state.status === 'ready' ? `Read ${state.metadata.title} online | KaratsubaScans` : 'Manga | KaratsubaScans'}</title>
         {state.status === 'ready' && <>
           <meta name="description" content={(state.metadata.description || `Read ${state.metadata.title} chapters online free at KaratsubaScans.`).replace(/\s+/g, ' ').slice(0, 155)} />
-          <link rel="canonical" href={`https://karatsubascans.com/manga/${mangafile}`} />
+          <link rel="canonical" href={`https://karatsubascans.com/manga/${mangafile}/`} />
           <meta property="og:type" content="book" />
           <meta property="og:title" content={`Read ${state.metadata.title} online | KaratsubaScans`} />
-          <meta property="og:url" content={`https://karatsubascans.com/manga/${mangafile}`} />
+          <meta property="og:url" content={`https://karatsubascans.com/manga/${mangafile}/`} />
           <meta property="og:image" content={cover} />
           <meta property="og:image:alt" content={`${state.metadata.title} cover`} />
           <meta name="twitter:title" content={`Read ${state.metadata.title} online | KaratsubaScans`} />
@@ -61,8 +65,9 @@ export default function Manga() {
           <script type="application/ld+json">{JSON.stringify({
             '@context': 'https://schema.org', '@type': 'ComicSeries',
             name: state.metadata.title, description: state.metadata.description || '',
-            image: cover, url: `https://karatsubascans.com/manga/${mangafile}`,
+            image: cover, url: `https://karatsubascans.com/manga/${mangafile}/`,
             numberOfEpisodes: total,
+            ...(state.metadata.author ? { author: { '@type': 'Person', name: state.metadata.author } } : {}),
             publisher: { '@type': 'Organization', name: 'KaratsubaScans', url: 'https://karatsubascans.com' },
           })}</script>
         </>}
@@ -81,8 +86,9 @@ export default function Manga() {
       ) : (
         <>
           {/* Hero with blurred cover backdrop */}
-          <section className="relative mt-2 overflow-hidden rounded-cardlg" style={{ boxShadow: 'var(--shadow-lg)' }}>
+          <section className="panel-surface relative mt-2 overflow-hidden rounded-cardlg" style={{ boxShadow: 'var(--shadow-lg)' }}>
             <img src={cover} alt="" aria-hidden="true" referrerPolicy="no-referrer"
+              onError={(e) => { e.currentTarget.style.display = 'none'; }}
               className="absolute inset-0 h-full w-full scale-110 object-cover"
               style={{ filter: 'blur(28px) saturate(1.3)', opacity: 0.55 }} />
             <div aria-hidden="true" className="absolute inset-0"
@@ -110,7 +116,7 @@ export default function Manga() {
                     onClick={() => setShowFullDesc((v) => !v)}>{showFullDesc ? 'Show less' : 'Read more'}</button>
                 )}
                 {progress && (
-                  <div className="mt-4 h-2 max-w-md overflow-hidden rounded-full" style={{ background: 'color-mix(in srgb, var(--primaryColour) 15%, transparent)' }}
+                  <div className="mt-4 h-2 max-w-md overflow-hidden rounded-full" style={{ background: 'color-mix(in srgb, var(--textOnPanel) 15%, transparent)' }}
                     role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Reading progress">
                     <div className="h-full rounded-full" style={{ width: `${pct}%`, background: 'linear-gradient(90deg, #fbbf24, var(--accent-strong))', transition: 'width 700ms var(--ease-out)' }} />
                   </div>
@@ -134,20 +140,25 @@ export default function Manga() {
           {/* Sticky chapter toolbar */}
           <div className="glass sticky z-20 -mx-2 mt-8 flex flex-wrap items-center gap-3 rounded-card px-4 py-2"
             style={{ top: 'calc(3.5rem + env(safe-area-inset-top))', boxShadow: 'var(--shadow-md)', border: '1px solid var(--hairline)' }}>
-            <h2 className="text-base font-bold sm:text-lg">Chapters <span className="opacity-60">({total})</span></h2>
+            <h2 className="text-base font-bold sm:text-lg">Chapters <span className="text-muted">({total})</span></h2>
             <button type="button" className="btn" aria-pressed={desc} onClick={() => setDesc((d) => !d)}>
               <span aria-hidden="true" className="inline-block transition-transform duration-300 ease-spring" style={{ transform: desc ? 'rotate(180deg)' : 'none' }}>↓</span>
               {desc ? 'Newest first' : 'Oldest first'}
             </button>
-            <span className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none">
-              <label className="hidden text-sm opacity-70 sm:block" htmlFor="jump">Jump to</label>
-              <input id="jump" inputMode="numeric" placeholder="Ch. #"
-                className="dropdown w-[4.5rem] min-w-0 sm:w-24" value={jump} onChange={(e) => setJump(e.currentTarget.value)} />
-              {jumpIdx >= 0 && (
-                <Link className="btn btn-accent" style={{ animation: 'pop-in var(--dur) var(--ease-spring) both' }}
-                  to={`/read/${mangafile}/${jumpIdx + 1}/1`}>Go</Link>
-              )}
-            </span>
+            <form className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (jumpIdx >= 0) { setJumpError(''); navigate(`/read/${mangafile}/${jumpIdx + 1}/1`); }
+                else setJumpError(jump ? `No chapter ${jump} in this title.` : 'Enter a chapter number.');
+              }}>
+              <label className="hidden text-sm text-muted sm:block" htmlFor="jump">Jump to chapter</label>
+              <input id="jump" inputMode="decimal" pattern="[0-9]*\.?[0-9]*" placeholder="Ch. #"
+                aria-describedby={jumpError ? 'jump-error' : undefined} aria-invalid={jumpError ? true : undefined}
+                className="dropdown w-[4.5rem] min-w-0 sm:w-24" value={jump}
+                onChange={(e) => { setJump(e.currentTarget.value); setJumpError(''); }} />
+              <button type="submit" className="btn btn-accent">Go</button>
+            </form>
+            {jumpError && <p id="jump-error" role="alert" className="w-full text-right text-sm font-semibold">{jumpError}</p>}
           </div>
 
           <div className="grid grid-cols-2 gap-3 pt-4 sm:grid-cols-3 lg:grid-cols-4" key={desc ? 'desc' : 'asc'}>
@@ -158,28 +169,27 @@ export default function Manga() {
                 <Reveal key={c.name} delay={Math.min(i, 29) * 18}>
                   <Link to={`/read/${mangafile}/${c.index + 1}/1`}
                     aria-current={current ? 'true' : undefined}
-                    className="group flex min-h-14 items-center gap-3 rounded-card bg-panelBackgroundColour px-4 py-2"
+                    className="panel-surface group flex min-h-14 items-center gap-3 rounded-card bg-panelBackgroundColour px-4 py-2"
                     style={{
                       border: `1px solid ${current ? 'var(--accent)' : 'var(--hairline)'}`,
                       boxShadow: current ? 'var(--shadow-accent)' : 'var(--shadow-sm)',
-                      opacity: read ? 0.62 : 1,
-                      transition: 'transform var(--dur-fast) var(--ease-spring), box-shadow var(--dur) var(--ease-out), opacity var(--dur) var(--ease-out)',
+                      transition: 'transform var(--dur-fast) var(--ease-spring), box-shadow var(--dur) var(--ease-out)',
                     }}
-                    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px) translateX(2px)'; e.currentTarget.style.opacity = '1'; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.transform = ''; e.currentTarget.style.opacity = read ? '0.62' : '1'; }}>
+                    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px) translateX(2px)'; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.transform = ''; }}>
                     <span aria-hidden="true" className="flex h-9 min-w-9 flex-none items-center justify-center rounded-full px-1 text-xs font-extrabold"
                       style={current
                         ? { background: 'var(--accent)', color: 'var(--accent-ink)' }
-                        : { background: 'color-mix(in srgb, var(--primaryColour) 10%, transparent)' }}>
+                        : { background: 'color-mix(in srgb, var(--textOnPanel) 10%, transparent)' }}>
                       {read ? '✓' : c.label}
                     </span>
                     <span className="min-w-0">
                       <span className="block truncate text-[15px] font-semibold">Chapter {c.label}</span>
-                      <span className="block text-xs font-semibold" style={{ color: current ? 'var(--accent-strong)' : undefined, opacity: current ? 1 : 0.65 }}>
+                      <span className={`block text-xs font-semibold ${current ? 'accent-text' : 'text-muted'}`}>
                         {current ? `Reading · page ${progress.page + 1}` : read ? 'Read' : 'Unread'}
                       </span>
                     </span>
-                    <span aria-hidden="true" className="ml-auto opacity-0 transition-all duration-200 group-hover:translate-x-1 group-hover:opacity-70">→</span>
+                    <span aria-hidden="true" className="ml-auto opacity-0 transition-all duration-200 group-hover:translate-x-1 group-hover:opacity-100 group-focus-visible:opacity-100">→</span>
                   </Link>
                 </Reveal>
               );

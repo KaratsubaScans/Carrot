@@ -9,7 +9,7 @@ const today = new Date().toISOString().slice(0, 10);
 const urls = [
   `  <url><loc>${SITE}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>`,
   ...titles.map((t) =>
-    `  <url><loc>${SITE}/manga/${esc(t.slug)}</loc><lastmod>${t.lastmod}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`),
+    `  <url><loc>${SITE}/manga/${esc(t.slug)}/</loc><lastmod>${t.lastmod}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`),
 ];
 const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
 await writeFile(new URL('../public/sitemap.xml', import.meta.url), xml);

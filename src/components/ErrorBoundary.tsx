@@ -12,8 +12,9 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, { 
     const msg = error instanceof Error ? `${error.name} ${error.message}` : String(error);
     if (CHUNK_ERROR.test(msg)) {
       try {
-        if (!sessionStorage.getItem('carrot-chunk-reloaded')) {
-          sessionStorage.setItem('carrot-chunk-reloaded', '1');
+        const last = Number(sessionStorage.getItem('carrot-chunk-reloaded') || 0);
+        if (!last || Date.now() - last > 5 * 60 * 1000) {
+          sessionStorage.setItem('carrot-chunk-reloaded', String(Date.now()));
           window.location.reload();
           return { failed: false };
         }
@@ -22,8 +23,14 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, { 
     return { failed: true };
   }
   componentDidMount() {
-    try { sessionStorage.removeItem('carrot-chunk-reloaded'); } catch { /* ignore */ }
+    // Clear the guard only after a sustained successful render, so a
+    // persistently broken chunk can't reload-loop.
+    this.clearTimer = window.setTimeout(() => {
+      try { sessionStorage.removeItem('carrot-chunk-reloaded'); } catch { /* ignore */ }
+    }, 30000);
   }
+  componentWillUnmount() { window.clearTimeout(this.clearTimer); }
+  private clearTimer = 0;
   render() {
     if (this.state.failed) return (
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 pt-32 text-center" role="alert">

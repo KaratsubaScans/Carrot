@@ -9,10 +9,22 @@ async function getJson(url) {
   return res.json();
 }
 
+const SLUG_RE = /^[a-z0-9][a-z0-9_-]*$/i;
+export const isValidSlug = (s) => typeof s === 'string' && SLUG_RE.test(s) && s !== 'static';
+const str = (v) => (typeof v === 'string' && v.trim() ? v : '');
+function safeCover(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol === 'https:' && (u.origin === new URL(FILES).origin || u.origin === SITE)) return u.href;
+  } catch { /* fall through */ }
+  return `${SITE}/og.jpg`;
+}
+
 export async function fetchTitles() {
   const listing = await getJson(`${FILES}/`);
+  if (!Array.isArray(listing)) throw new Error('Unexpected listing shape');
   const slugs = listing
-    .filter((e) => e.type === 'directory' && e.name !== 'static')
+    .filter((e) => e && e.type === 'directory' && isValidSlug(e.name))
     .map((e) => e.name)
     .sort();
   const titles = [];
@@ -22,19 +34,20 @@ export async function fetchTitles() {
         getJson(`${FILES}/${slug}/.metadata`),
         getJson(`${FILES}/${slug}/jpg`).catch(() => []),
       ]);
+      if (!meta || typeof meta !== 'object' || Array.isArray(meta)) continue;
       const chapterLabels = (Array.isArray(chapters) ? chapters : [])
-        .filter((c) => c.type === 'directory')
-        .map((c) => String(c.name).replace(/^chapter/i, ''));
+        .filter((c) => c && c.type === 'directory' && typeof c.name === 'string')
+        .map((c) => c.name.replace(/^chapter/i, ''));
       titles.push({
         slug,
-        title: meta.title || slug,
-        description: meta.description || '',
-        cover: meta.cover_image || `${SITE}/og.jpg`,
-        author: meta.author || '',
-        group: meta.group || '',
+        title: str(meta.title) || slug,
+        description: str(meta.description),
+        cover: safeCover(str(meta.cover_image)),
+        author: str(meta.author),
+        group: str(meta.group),
         chapters: chapterLabels,
-        lastmod: chapters?.length
-          ? new Date(Math.max(...chapters.map((c) => Date.parse(c.mtime) || 0))).toISOString().slice(0, 10)
+        lastmod: Array.isArray(chapters) && chapters.length
+          ? new Date(Math.max(...chapters.map((c) => Date.parse(c?.mtime) || 0)) || Date.now()).toISOString().slice(0, 10)
           : new Date().toISOString().slice(0, 10),
       });
     } catch { /* skip title that fails to load */ }

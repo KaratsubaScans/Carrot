@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { useNavigate, useParams } from 'react-router-dom';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import MangaControl from 'components/MangaControl';
 import ErrorState from 'components/ErrorState';
@@ -8,11 +7,64 @@ import NotFound from './NotFound';
 import 'pages/Reader.css';
 import { ReaderSettings, KeyBindings, ReaderMode, ImageSizing, Page, Chapter, Metadata, StorageKey } from 'types/reader.types';
 import { getPages, getChapters, getMetadata, pageImageUrl, HttpError, isValidMangafile } from 'utils/requests';
-import { loadSettings, loadKeyBindings, safeSet, saveProgress } from 'utils/storage';
-import { applyTheme } from 'hooks/useTheme';
+import { loadProgress, loadSettings, loadKeyBindings, safeSet, saveProgress } from 'utils/storage';
+import useTheme from 'hooks/useTheme';
 
 type LoadState = { status: 'loading' } | { status: 'notfound' } | { status: 'error' }
   | { status: 'ready'; metadata: Metadata; chapters: Chapter[]; pages: Page[] };
+
+const reducedMotion = () =>
+  typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const scrollBehavior = (): ScrollBehavior => (reducedMotion() ? 'auto' : 'smooth');
+const saveData = () =>
+  typeof navigator !== 'undefined' &&
+  !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+const INTERACTIVE = 'button, a, select, input, textarea, [role="dialog"], [role="listbox"], [contenteditable]';
+
+/* One page. Load/fail state is local so image loads don't re-render the
+ * whole strip; the aspect-ratio reservation is never dropped pre-paint. */
+const PageItem = memo(function PageItem(props: {
+  index: number; total: number; src: string; mode: ReaderMode; sizingClass: string;
+  dir: 1 | -1; eager: boolean; ratio: number; registerRef: (i: number, el: HTMLDivElement | null) => void;
+  onLoaded: (i: number, ratio: number) => void;
+}) {
+  const { index, total, src, mode, sizingClass, dir, eager, ratio, registerRef, onLoaded } = props;
+  const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading');
+  const [ownRatio, setOwnRatio] = useState<number | null>(null);
+  return (
+    <div data-page-index={index} ref={(el) => registerRef(index, el)}
+      className={`page-wrap ${sizingClass}`}
+      style={mode === ReaderMode.longStrip
+        ? { aspectRatio: String(ownRatio ?? ratio), width: 'min(100%, 56rem)' } : undefined}>
+      {state === 'failed' ? (
+        <div className="p-6 text-center">
+          <p className="regular">Page {index + 1} failed to load.</p>
+          <button type="button" className="btn mt-2"
+            onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}
+            onClick={(e) => { e.stopPropagation(); setState('loading'); }}>Retry page</button>
+        </div>
+      ) : (
+        <>
+          <img src={src} alt={`Page ${index + 1} of ${total}`}
+            loading={eager ? 'eager' : 'lazy'} decoding="async"
+            fetchPriority={eager ? 'high' : 'auto'}
+            className={`page-img w-full ${mode === ReaderMode.singlePage ? 'h-full object-contain' : 'h-auto block'} ${state === 'loaded' ? 'is-loaded' : ''}`}
+            style={mode === ReaderMode.singlePage
+              ? { animation: `${dir === 1 ? 'page-in-next' : 'page-in-prev'} var(--dur) var(--ease-out) both` } : undefined}
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              const r = img.naturalHeight ? img.naturalWidth / img.naturalHeight : ratio;
+              setOwnRatio(r); setState('loaded'); onLoaded(index, r);
+            }}
+            onError={() => setState('failed')} />
+          {mode === ReaderMode.longStrip && (
+            <span aria-hidden="true" className="page-num">{index + 1} / {total}</span>
+          )}
+        </>
+      )}
+    </div>
+  );
+});
 
 export default function Reader() {
   const params = useParams();
@@ -20,50 +72,63 @@ export default function Reader() {
   const chapterParam = Number(params.chapter);
   const pageParam = Number(params.page);
   const navigate = useNavigate();
+  const [theme, setTheme] = useTheme();
   const [load, setLoad] = useState<LoadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [settings, setSettings] = useState<ReaderSettings>(() => {
     const loaded = loadSettings();
-    // Start with the menu closed on phones: it would cover most of the page.
-    // (Initial state only — the stored preference is not overwritten.)
     return typeof window !== 'undefined' && window.innerWidth < 768 ? { ...loaded, menuOpen: false } : loaded;
   });
   const [keyBindings, setKeyBindingsState] = useState<KeyBindings>(loadKeyBindings);
   const [page, setPage] = useState(0);
-  const [failedPages, setFailedPages] = useState<Set<number>>(new Set());
-  const [loadedPages, setLoadedPages] = useState<Set<number>>(new Set());
   const [flash, setFlash] = useState<{ side: 'left' | 'right'; key: number } | null>(null);
   const [dir, setDir] = useState<1 | -1>(1);
+  const [announce, setAnnounce] = useState('');
+  const [firstRatio, setFirstRatio] = useState(2 / 3);
+  const [isSettled, setIsSettled] = useState(false);
   const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
   const positioned = useRef(false);
+  const settled = useRef(false);
+  const moved = useRef(false);
+  const userScrolled = useRef(false);
+  const loadedSet = useRef<Set<number>>(new Set());
   const spyQuietUntil = useRef(0);
-  const touchX = useRef<number | null>(null);
-  const touchStart = useRef<{ x: number; y: number; t: number } | null>(null);
+  const touchStart = useRef<{ x: number; y: number; t: number; multi: boolean } | null>(null);
+  const mouseStart = useRef<{ x: number; y: number; t: number } | null>(null);
   const lastTouchNav = useRef(0);
   const menuOpenedAt = useRef(0);
   const pageRef = useRef(0);
+  const navTimer = useRef<number | undefined>(undefined);
+  const announceTimer = useRef<number | undefined>(undefined);
+  const prevChapterToken = useRef(0);
+  const chapterKey = `${mangafile}/${chapterParam}`;
+  const chapterKeyRef = useRef(chapterKey);
+  chapterKeyRef.current = chapterKey;
   pageRef.current = page;
 
   const chapterIndex = Number.isInteger(chapterParam) ? chapterParam - 1 : -1;
-
-  useEffect(() => { applyTheme(settings.colourTheme); }, [settings.colourTheme]);
+  const ready = load.status === 'ready' ? load : null;
+  const isManga = (ready?.metadata.type || 'manga') === 'manga';
+  const mode = isManga ? settings.readerMode : ReaderMode.longStrip;
+  const sizing = isManga ? settings.imageSizing : ImageSizing.original;
 
   useEffect(() => {
     if (!isValidMangafile(mangafile) || chapterIndex < 0 || !Number.isInteger(pageParam) || pageParam < 1) {
       setLoad({ status: 'notfound' }); return;
     }
     const ctrl = new AbortController();
-    positioned.current = false;
+    positioned.current = false; settled.current = false; setIsSettled(false); moved.current = false;
+    userScrolled.current = false; loadedSet.current = new Set();
     setLoad({ status: 'loading' });
-    setFailedPages(new Set());
-    setLoadedPages(new Set());
     (async () => {
       try {
         const [metadata, chapters] = await Promise.all([getMetadata(mangafile, ctrl.signal), getChapters(mangafile, ctrl.signal)]);
         if (chapterIndex >= chapters.length) { if (!ctrl.signal.aborted) setLoad({ status: 'notfound' }); return; }
         const pages = await getPages(mangafile, chapters[chapterIndex].name, ctrl.signal);
         if (ctrl.signal.aborted) return;
-        setPage(Math.min(pageParam - 1, Math.max(pages.length - 1, 0)));
+        const start = Math.min(pageParam - 1, Math.max(pages.length - 1, 0));
+        pageRef.current = start;
+        setPage(start);
         setLoad({ status: 'ready', metadata, chapters, pages });
       } catch (err) {
         if (ctrl.signal.aborted) return;
@@ -71,45 +136,79 @@ export default function Reader() {
       }
     })();
     return () => ctrl.abort();
-    // pageParam intentionally excluded: page changes within a chapter don't refetch.
+    // pageParam intentionally excluded: page-only changes sync below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mangafile, chapterIndex, attempt]);
 
-  const ready = load.status === 'ready' ? load : null;
-  const isManga = ready?.metadata.type === 'manga';
-  const mode = isManga ? settings.readerMode : ReaderMode.longStrip;
-  const sizing = isManga ? settings.imageSizing : ImageSizing.original;
+  const scrollToPage = useCallback((index: number, behavior: ScrollBehavior = 'auto') => {
+    pageRefs.current[index]?.scrollIntoView({ block: 'start', behavior });
+  }, []);
 
-  // Initial scroll to the deep-linked page once images exist.
+  /* Deep-link positioning: keep the spy quiet and re-scroll as images above
+   * the target load (layout shift), until settled or the user scrolls. */
   useEffect(() => {
     if (!ready || positioned.current) return;
-    const t = window.setTimeout(() => {
-      positioned.current = true;
-      // Don't let the spy fight the initial (smooth) scroll to a deep link.
-      spyQuietUntil.current = Date.now() + 800;
-      pageRefs.current[page]?.scrollIntoView({ block: 'start' });
-    }, 50);
-    return () => window.clearTimeout(t);
+    positioned.current = true;
+    spyQuietUntil.current = Date.now() + 4000;
+    const t = window.setTimeout(() => scrollToPage(pageRef.current), 50);
+    const settle = window.setTimeout(() => { settled.current = true; setIsSettled(true); spyQuietUntil.current = 0; }, 2500);
+    return () => { window.clearTimeout(t); window.clearTimeout(settle); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
-  useEffect(() => {
-    if (ready) saveProgress(mangafile, chapterIndex, page);
-  }, [ready, mangafile, chapterIndex, page]);
+  const onPageLoaded = useCallback((index: number, ratio: number) => {
+    loadedSet.current.add(index);
+    if (index === 0) setFirstRatio((r) => (Math.abs(r - ratio) > 0.01 ? ratio : r));
+    if (!settled.current && !userScrolled.current && index < pageRef.current) {
+      scrollToPage(pageRef.current);
+    }
+    const target = pageRef.current;
+    if (!settled.current && target > 0 &&
+        Array.from({ length: target }, (_, i) => i).every((i) => loadedSet.current.has(i))) {
+      settled.current = true; setIsSettled(true); spyQuietUntil.current = 0;
+      if (!userScrolled.current) scrollToPage(target);
+    }
+  }, [scrollToPage]);
 
-  // Scroll-spy (long-strip): a single IntersectionObserver with a centre
-  // band over the page elements, plus an rAF scroll fallback for fast
-  // scrolls / the end card. NOTE: page elements are plain divs — the old
-  // code passed a ref to react-intersection-observer's <InView> class
-  // component, so the ref received the component instance, scrollIntoView
-  // threw, `positioned` stayed false, and page state never advanced.
+  /* Progress: never save before settling, and opening a chapter must not
+   * regress saved progress — only forward movement, or any movement the
+   * user actually made. */
+  useEffect(() => {
+    if (!ready || !isSettled) return;
+    const existing = loadProgress()[mangafile];
+    const forward = !existing || chapterIndex > existing.chapter ||
+      (chapterIndex === existing.chapter && page >= existing.page);
+    if (forward || moved.current) saveProgress(mangafile, chapterIndex, page);
+  }, [ready, mangafile, chapterIndex, page, isSettled]);
+
+  const announcePage = useCallback((index: number, total: number) => {
+    window.clearTimeout(announceTimer.current);
+    announceTimer.current = window.setTimeout(() => {
+      setAnnounce(`Page ${index + 1} of ${total}`);
+    }, 500);
+  }, []);
+
   const syncPage = useCallback((current: number) => {
     if (current < 0 || current === pageRef.current) return;
     pageRef.current = current;
+    moved.current = true;
     setPage(current);
-    navigate(`/read/${mangafile}/${chapterIndex + 1}/${current + 1}`, { replace: true });
+    window.clearTimeout(navTimer.current);
+    navTimer.current = window.setTimeout(() => {
+      navigate(`/read/${mangafile}/${chapterIndex + 1}/${current + 1}`, { replace: true });
+    }, 300);
   }, [mangafile, chapterIndex, navigate]);
 
+  const updateSettings = useCallback((patch: Partial<ReaderSettings>) => {
+    if (patch.colourTheme) setTheme(patch.colourTheme);
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      safeSet(StorageKey.carrotSettings, JSON.stringify(next));
+      return next;
+    });
+  }, [setTheme]);
+
+  /* Scroll-spy (long-strip). */
   useEffect(() => {
     if (!ready || mode !== ReaderMode.longStrip) return;
     const io = new IntersectionObserver((entries) => {
@@ -123,27 +222,68 @@ export default function Reader() {
     const onScroll = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
-        if (!positioned.current || Date.now() < spyQuietUntil.current) return;
+        if (!settled.current) return;
+        if (Date.now() < spyQuietUntil.current) return;
         const mid = window.innerHeight / 2;
         let current = -1;
         pageRefs.current.forEach((el, i) => {
           if (el && el.getBoundingClientRect().top <= mid) current = i;
         });
         syncPage(current);
-        // Auto-hide the menu once the reader is actually scrolling
-        // (not in the first moments after opening it).
-        if (settings.menuOpen && window.scrollY > 160 && Date.now() - menuOpenedAt.current > 1200) {
+        // Auto-hide menu on scroll — never while focus is inside it.
+        const menu = document.getElementById('reader-menu');
+        if (settings.menuOpen && window.scrollY > 160 && Date.now() - menuOpenedAt.current > 1200 &&
+            !(menu && menu.contains(document.activeElement)) &&
+            !document.querySelector('[role="dialog"]')) {
           updateSettings({ menuOpen: false });
         }
       });
     };
+    const onUserScroll = () => { userScrolled.current = true; moved.current = true; };
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => { io.disconnect(); window.removeEventListener('scroll', onScroll); cancelAnimationFrame(raf); };
-    // updateSettings/settings.menuOpen read fresh via closure re-subscribe
+    window.addEventListener('wheel', onUserScroll, { passive: true });
+    window.addEventListener('touchmove', onUserScroll, { passive: true });
+    return () => {
+      io.disconnect();
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('wheel', onUserScroll);
+      window.removeEventListener('touchmove', onUserScroll);
+      cancelAnimationFrame(raf);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, mode, syncPage, settings.menuOpen]);
 
   useEffect(() => { if (settings.menuOpen) menuOpenedAt.current = Date.now(); }, [settings.menuOpen]);
+
+  /* Mode switch: restore position after render, re-arm the spy. */
+  const prevMode = useRef(mode);
+  useEffect(() => {
+    if (prevMode.current === mode) return;
+    prevMode.current = mode;
+    if (!ready) return;
+    spyQuietUntil.current = Date.now() + 800;
+    settled.current = true; setIsSettled(true);
+    const t = window.setTimeout(() => {
+      if (mode === ReaderMode.longStrip) scrollToPage(pageRef.current);
+      else window.scrollTo({ top: 0, behavior: 'auto' });
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [mode, ready, scrollToPage]);
+
+  /* Page-only URL change while mounted (back/forward, pasted link). */
+  useEffect(() => {
+    if (!ready || !isSettled) return;
+    const target = Math.min(pageParam - 1, Math.max(ready.pages.length - 1, 0));
+    if (target !== pageRef.current && Number.isInteger(pageParam) && pageParam >= 1) {
+      pageRef.current = target;
+      setPage(target);
+      if (mode === ReaderMode.longStrip) {
+        spyQuietUntil.current = Date.now() + 800;
+        scrollToPage(target);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageParam, ready]);
 
   const goChapter = useCallback((index: number, targetPage = 1) => {
     navigate(`/read/${mangafile}/${index + 1}/${targetPage}`);
@@ -151,44 +291,80 @@ export default function Reader() {
 
   const updatePage = useCallback((next: number, scroll = true) => {
     if (!ready || next < 0 || next >= ready.pages.length) return;
+    moved.current = true;
+    pageRef.current = next;
     setPage(next);
+    announcePage(next, ready.pages.length);
     navigate(`/read/${mangafile}/${chapterIndex + 1}/${next + 1}`, { replace: true });
-    if (scroll) pageRefs.current[next]?.scrollIntoView({ block: 'start' });
-  }, [ready, mangafile, chapterIndex, navigate]);
+    if (scroll && mode === ReaderMode.longStrip) {
+      spyQuietUntil.current = Date.now() + 800;
+      requestAnimationFrame(() => scrollToPage(next, scrollBehavior()));
+    }
+  }, [ready, mangafile, chapterIndex, navigate, mode, scrollToPage, announcePage]);
 
   const nextChapter = useCallback(() => {
     if (ready && chapterIndex + 1 < ready.chapters.length) goChapter(chapterIndex + 1, 1);
   }, [ready, chapterIndex, goChapter]);
+
   const previousChapter = useCallback(async (toLastPage = false) => {
     if (!ready || chapterIndex <= 0) return;
     if (!toLastPage) { goChapter(chapterIndex - 1, 1); return; }
+    const token = ++prevChapterToken.current;
+    const key = chapterKeyRef.current;
     try {
       const prev = await getPages(mangafile, ready.chapters[chapterIndex - 1].name);
+      if (token !== prevChapterToken.current || chapterKeyRef.current !== key) return;
       goChapter(chapterIndex - 1, Math.max(prev.length, 1));
-    } catch { goChapter(chapterIndex - 1, 1); }
+    } catch {
+      if (token !== prevChapterToken.current || chapterKeyRef.current !== key) return;
+      goChapter(chapterIndex - 1, 1);
+    }
   }, [ready, chapterIndex, goChapter, mangafile]);
 
-  const scrollByPage = (dir: 1 | -1) => {
-    const target = pageRefs.current[page + dir];
-    if (target) target.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    else window.scrollBy({ top: dir * window.innerHeight * 0.8, behavior: 'smooth' });
-  };
   const nextPage = useCallback((clicked = false) => {
     setDir(1);
-    if (!ready || ready.pages.length === 0) return;
+    if (!ready) return;
+    if (ready.pages.length === 0) { if (settings.autoLoadChapter) nextChapter(); return; }
     if (page + 1 < ready.pages.length) {
-      if (mode === ReaderMode.longStrip && clicked) scrollByPage(1);
-      else updatePage(page + 1);
+      if (mode === ReaderMode.longStrip && clicked) {
+        moved.current = true;
+        spyQuietUntil.current = Date.now() + 800;
+        scrollToPage(page + 1, scrollBehavior());
+        syncPage(page + 1);
+      } else updatePage(page + 1);
     } else if (settings.autoLoadChapter) nextChapter();
-  }, [ready, page, mode, settings.autoLoadChapter, updatePage, nextChapter]);
+  }, [ready, page, mode, settings.autoLoadChapter, updatePage, nextChapter, scrollToPage, syncPage]);
+
   const previousPage = useCallback((clicked = false) => {
     setDir(-1);
-    if (!ready || ready.pages.length === 0) return;
+    if (!ready) return;
+    if (ready.pages.length === 0) { if (settings.autoLoadChapter) void previousChapter(true); return; }
     if (page > 0) {
-      if (mode === ReaderMode.longStrip && clicked) scrollByPage(-1);
-      else updatePage(page - 1);
+      if (mode === ReaderMode.longStrip && clicked) {
+        moved.current = true;
+        spyQuietUntil.current = Date.now() + 800;
+        scrollToPage(page - 1, scrollBehavior());
+        syncPage(page - 1);
+      } else updatePage(page - 1);
     } else if (settings.autoLoadChapter) void previousChapter(true);
-  }, [ready, page, mode, settings.autoLoadChapter, updatePage, previousChapter]);
+  }, [ready, page, mode, settings.autoLoadChapter, updatePage, previousChapter, scrollToPage, syncPage]);
+
+  /* Preload neighbours (single-page) + next chapter near the end. */
+  useEffect(() => {
+    if (!ready || saveData()) return;
+    const preload = (src: string) => { const img = new Image(); img.src = src; };
+    if (mode === ReaderMode.singlePage) {
+      [page + 1, page - 1].forEach((i) => {
+        if (ready.pages[i]) preload(pageImageUrl(mangafile, ready.chapters[chapterIndex].name, ready.pages[i].name));
+      });
+    }
+    if (page >= ready.pages.length - 3 && chapterIndex + 1 < ready.chapters.length) {
+      const next = ready.chapters[chapterIndex + 1];
+      getPages(mangafile, next.name).then((pages) => {
+        pages.slice(0, 2).forEach((p) => preload(pageImageUrl(mangafile, next.name, p.name)));
+      }).catch(() => { /* prefetch only */ });
+    }
+  }, [ready, page, mode, mangafile, chapterIndex]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -196,9 +372,16 @@ export default function Reader() {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       if (document.querySelector('[role="dialog"]')) return;
+      const interactive = !!t?.closest('button, a, [role="button"], [role="listbox"], [role="option"]');
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      if (key === keyBindings.previousPage || key === 'ArrowLeft') { e.preventDefault(); previousPage(); }
-      else if (key === keyBindings.nextPage || key === 'ArrowRight') { e.preventDefault(); nextPage(); }
+      // Arrows must not hijack focused controls (buttons, listbox, links).
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (interactive) return;
+        e.preventDefault();
+        if (e.key === 'ArrowLeft') previousPage(); else nextPage();
+      }
+      else if (key === keyBindings.previousPage) { e.preventDefault(); previousPage(); }
+      else if (key === keyBindings.nextPage) { e.preventDefault(); nextPage(); }
       else if (key === keyBindings.previousChapter) void previousChapter();
       else if (key === keyBindings.nextChapter) nextChapter();
     };
@@ -206,20 +389,20 @@ export default function Reader() {
     return () => document.removeEventListener('keydown', onKey);
   }, [keyBindings, previousPage, nextPage, previousChapter, nextChapter]);
 
-  const updateSettings = useCallback((patch: Partial<ReaderSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
-      safeSet(StorageKey.carrotSettings, JSON.stringify(next));
-      if (patch.colourTheme) safeSet(StorageKey.carrotTheme, patch.colourTheme);
-      return next;
-    });
-  }, []);
   const setKeyBindings = useCallback((patch: Partial<KeyBindings>) => {
     setKeyBindingsState((prev) => {
       const next = { ...prev, ...patch };
       safeSet(StorageKey.carrotKeyBindings, JSON.stringify(next));
       return next;
     });
+  }, []);
+
+  useEffect(() => () => {
+    window.clearTimeout(navTimer.current);
+    window.clearTimeout(announceTimer.current);
+  }, []);
+  const registerRef = useCallback((i: number, el: HTMLDivElement | null) => {
+    pageRefs.current[i] = el;
   }, []);
 
   if (load.status === 'notfound') return <NotFound />;
@@ -229,6 +412,14 @@ export default function Reader() {
   const chapters = ready?.chapters || [];
   const pages = ready?.pages || [];
   const sizingClass = sizing === ImageSizing.fitHeight ? 'FitHeight' : sizing === ImageSizing.fitWidth ? 'FitWidth' : '';
+  const atEnd = ready && (pages.length === 0 || page >= pages.length - 1);
+  const showEndCard = ready && (mode === ReaderMode.longStrip || atEnd);
+
+  const turn = (clientX: number) => {
+    const left = clientX < window.innerWidth / 2;
+    setFlash({ side: left ? 'left' : 'right', key: Date.now() });
+    if (left) previousPage(true); else nextPage(true);
+  };
 
   return (
     <div>
@@ -236,9 +427,14 @@ export default function Reader() {
         <title>{metadata?.title ? `${metadata.title} chapter ${chapters[chapterIndex]?.label ?? chapterIndex + 1} | KaratsubaScans` : 'Reader | KaratsubaScans'}</title>
         <meta name="robots" content="noindex, follow" />
       </Helmet>
+      <h1 className="sr-only">
+        {metadata?.title || 'Manga'} — chapter {chapters[chapterIndex]?.label ?? chapterIndex + 1}
+        {pages.length ? `, page ${page + 1} of ${pages.length}` : ''}
+      </h1>
+      <p role="status" aria-live="polite" className="sr-only">{announce}</p>
       <MangaControl
         mangaName={metadata?.title || 'Manga'} mangafile={mangafile} mangaType={metadata?.type}
-        readerSettings={settings} updateReaderSettings={updateSettings}
+        readerSettings={{ ...settings, colourTheme: theme }} updateReaderSettings={updateSettings}
         keyBindings={keyBindings} setKeyBindings={setKeyBindings}
         chapter={chapterIndex} chapters={chapters}
         nextChapter={nextChapter} previousChapter={() => void previousChapter()}
@@ -247,33 +443,48 @@ export default function Reader() {
         nextPage={() => nextPage()} previousPage={() => previousPage()}
         updatePage={(n) => updatePage(n)}
       />
-      <div className={`mangaimage-container ${mode === ReaderMode.longStrip ? 'is-strip' : 'is-single'}`} aria-busy={load.status === 'loading'} key={chapterIndex}
+      <div className={`mangaimage-container ${mode === ReaderMode.longStrip ? 'is-strip' : 'is-single'}`}
+        aria-busy={load.status === 'loading'} key={chapterIndex}
         onMouseDown={(e) => {
-          if (e.button !== 0 || Date.now() - lastTouchNav.current < 700) return;
-          const left = e.clientX < window.innerWidth / 2;
-          setFlash({ side: left ? 'left' : 'right', key: Date.now() });
-          if (left) previousPage(true); else nextPage(true);
+          if (e.button !== 0) return;
+          mouseStart.current = { x: e.clientX, y: e.clientY, t: Date.now() };
+        }}
+        onMouseUp={(e) => {
+          const start = mouseStart.current;
+          mouseStart.current = null;
+          if (!start || Date.now() - lastTouchNav.current < 700) return;
+          // Drags / text selection must not turn the page.
+          if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) return;
+          if ((e.target as HTMLElement).closest(INTERACTIVE)) return;
+          if (window.getSelection()?.toString()) return;
+          turn(e.clientX);
         }}
         onTouchStart={(e) => {
-          touchX.current = e.touches[0].clientX;
-          touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+          touchStart.current = {
+            x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(),
+            multi: e.touches.length > 1,
+          };
+        }}
+        onTouchMove={(e) => {
+          if (touchStart.current && e.touches.length > 1) touchStart.current.multi = true;
         }}
         onTouchEnd={(e) => {
           const start = touchStart.current;
-          touchStart.current = null; touchX.current = null;
-          if (!start) return;
+          touchStart.current = null;
+          if (!start || start.multi || e.touches.length > 0) return; // pinch etc.
           const dx = e.changedTouches[0].clientX - start.x;
           const dy = e.changedTouches[0].clientY - start.y;
-          if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) {
+          if ((e.target as HTMLElement).closest(INTERACTIVE)) return;
+          if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+            // Swipe turns pages in single-page mode; in long-strip it is a
+            // no-op so vertical scrolling is never hijacked.
+            if (mode === ReaderMode.singlePage) {
+              lastTouchNav.current = Date.now();
+              if (dx < 0) nextPage(); else previousPage();
+            }
+          } else if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && Date.now() - start.t < 350) {
             lastTouchNav.current = Date.now();
-            (dx < 0 ? nextPage() : previousPage());
-          } else if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && Date.now() - start.t < 350
-            && !(e.target as HTMLElement).closest('button, a, select, input')) {
-            // Tap left/right half to turn, like the mouse handler.
-            lastTouchNav.current = Date.now();
-            const left = e.changedTouches[0].clientX < window.innerWidth / 2;
-            setFlash({ side: left ? 'left' : 'right', key: Date.now() });
-            if (left) previousPage(true); else nextPage(true);
+            turn(e.changedTouches[0].clientX);
           }
         }}>
         {load.status === 'loading' && (
@@ -284,45 +495,23 @@ export default function Reader() {
         )}
         {ready && pages.length === 0 && <p className="regular p-6">This chapter has no pages.</p>}
         {ready && pages.map((p, ind) => {
-          const hidden = mode === ReaderMode.singlePage && ind !== page;
-          if (hidden) return null;
+          if (mode === ReaderMode.singlePage && ind !== page) return null;
           return (
-            <div key={p.name} data-page-index={ind}
-              ref={(el) => { pageRefs.current[ind] = el; }}
-              className={`page-wrap ${sizingClass}`}
-              style={mode === ReaderMode.longStrip && !loadedPages.has(ind) && !failedPages.has(ind)
-                ? { aspectRatio: '2 / 3', width: 'min(100%, 56rem)' } : undefined}>
-              {failedPages.has(ind) ? (
-                <div className="p-6 text-center">
-                  <p className="regular">Page {ind + 1} failed to load.</p>
-                  <button type="button" className="min-h-11 px-4 rounded bg-panelBackgroundColour mt-2"
-                    onClick={(e) => { e.stopPropagation(); setFailedPages((s) => { const n = new Set(s); n.delete(ind); return n; }); }}>Retry page</button>
-                </div>
-              ) : (
-                <>
-                  <img key={`${chapterIndex}-${ind}`} src={pageImageUrl(mangafile, chapters[chapterIndex].name, p.name)}
-                    alt={`Page ${ind + 1}`}
-                    loading={ind <= page + 1 ? 'eager' : 'lazy'} decoding="async"
-                    fetchPriority={ind === page ? 'high' : 'auto'}
-                    className={`page-img w-full ${mode === ReaderMode.singlePage ? 'h-full object-contain' : 'h-auto block'} ${loadedPages.has(ind) ? 'is-loaded' : ''}`}
-                    style={mode === ReaderMode.singlePage ? { animation: `${dir === 1 ? 'page-in-next' : 'page-in-prev'} var(--dur) var(--ease-out) both` } : undefined}
-                    onLoad={() => setLoadedPages((s) => new Set(s).add(ind))}
-                    onError={() => setFailedPages((s) => new Set(s).add(ind))} />
-                  {mode === ReaderMode.longStrip && (
-                    <span aria-hidden="true" className="page-num">{ind + 1} / {pages.length}</span>
-                  )}
-                </>
-              )}
-            </div>
+            <PageItem key={`${chapterIndex}-${p.name}`} index={ind} total={pages.length}
+              src={pageImageUrl(mangafile, chapters[chapterIndex].name, p.name)}
+              mode={mode} sizingClass={sizingClass} dir={dir}
+              eager={Math.abs(ind - page) <= 1} ratio={firstRatio}
+              registerRef={registerRef} onLoaded={onPageLoaded} />
           );
         })}
-        {ready && pages.length > 0 && mode === ReaderMode.longStrip && (
-          <div className="end-card" onMouseDown={(e) => e.stopPropagation()}>
+        {showEndCard && (
+          <div className="end-card panel-surface"
+            onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
             <p className="eyebrow">End of chapter {chapters[chapterIndex]?.label}</p>
             <p className="pt-1 text-lg font-bold">{metadata?.title}</p>
             <div className="flex flex-wrap justify-center gap-3 pt-4">
               {chapterIndex > 0 && <button type="button" className="btn" onClick={() => void previousChapter()}>← Previous chapter</button>}
-              <Link className="btn" to={`/manga/${mangafile}`}>All chapters</Link>
+              <Link className="btn" to={`/manga/${mangafile}/`}>All chapters</Link>
               {chapterIndex + 1 < chapters.length
                 ? <button type="button" className="btn btn-accent" onClick={nextChapter}>Next chapter →</button>
                 : <span className="chip">You are all caught up</span>}
@@ -335,12 +524,10 @@ export default function Reader() {
           style={{ [flash.side]: 0, background: `linear-gradient(to ${flash.side === 'left' ? 'right' : 'left'}, color-mix(in srgb, var(--accent) 55%, transparent), transparent)` } as React.CSSProperties} />
       )}
       {ready && pages.length > 0 && (
-        <>
-          <div className="reader-progress" role="progressbar" aria-valuenow={page + 1} aria-valuemin={1}
-            aria-valuemax={pages.length} aria-label={`Page ${page + 1} of ${pages.length}`}>
-            <div style={{ width: `${((page + 1) / pages.length) * 100}%` }} />
-          </div>
-        </>
+        <div className="reader-progress" role="progressbar" aria-valuenow={page + 1} aria-valuemin={1}
+          aria-valuemax={pages.length} aria-label={`Page ${page + 1} of ${pages.length}`}>
+          <div style={{ width: `${((page + 1) / pages.length) * 100}%` }} />
+        </div>
       )}
     </div>
   );
