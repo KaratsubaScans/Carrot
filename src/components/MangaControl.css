@@ -1,21 +1,30 @@
 .menu {
   @apply w-80 max-w-[85vw];
-  @apply flex flex-col p-6 gap-y-6 min-h-full;
+  @apply flex flex-col p-6 gap-y-6;
+  height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
   border-right: 1px solid var(--hairline);
   box-shadow: var(--shadow-lg);
   transform: translateX(0);
   transition: transform 380ms var(--ease-out), visibility 0s;
-  padding-top: max(1.5rem, env(safe-area-inset-top));
+  padding-top: max(1.75rem, env(safe-area-inset-top));
   padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
 }
+.menu > * { flex: none; }
+.menu .heading { line-height: 1.25; padding-top: 0.15rem; overflow-wrap: anywhere; }
 .menu-closed {
-  transform: translateX(-105%);
+  /* Fully off-canvas including shadow/border: no sliver. */
+  transform: translateX(calc(-100% - 3rem));
   visibility: hidden;
+  pointer-events: none;
+  box-shadow: none;
   transition: transform 320ms var(--ease-out), visibility 0s 320ms;
 }
 /* Stagger controls in when the menu opens */
 .menu > * { opacity: 0; transform: translateX(-14px); transition: opacity 320ms var(--ease-out), transform 320ms var(--ease-out); }
-.menu:not(.menu-closed) > * { opacity: 1; transform: translateX(0); }
+.menu:not(.menu-closed) > * { opacity: 1; transform: none; }
 .menu:not(.menu-closed) > *:nth-child(2) { transition-delay: 40ms; }
 .menu:not(.menu-closed) > *:nth-child(3) { transition-delay: 80ms; }
 .menu:not(.menu-closed) > *:nth-child(4) { transition-delay: 120ms; }
@@ -25,7 +34,8 @@
 .menu:not(.menu-closed) > *:nth-child(8) { transition-delay: 280ms; }
 .menu:not(.menu-closed) > *:nth-child(9) { transition-delay: 320ms; }
 .vertical-center { top: 50%; transform: translateY(-50%); }
-.menuWrapper { @apply fixed inset-y-0 left-0 z-30 overflow-y-auto overflow-x-hidden; }
+/* Wrapper never paints or blocks: only the menu and toggle do. */
+.menuWrapper { @apply fixed inset-y-0 left-0 z-30; pointer-events: none; }
 .control-title { @apply flex flex-row gap-x-2 content-center items-center; }
 .control { @apply flex flex-col gap-y-2; }
 .menu-toggle {
@@ -34,11 +44,12 @@
   -webkit-backdrop-filter: blur(12px) saturate(1.4);
   border: 1px solid var(--hairline);
   box-shadow: var(--shadow-lg);
+  pointer-events: auto;
 }
 
 .menu-toggle-wrap {
   position: fixed; left: 0.5rem; top: 50%; z-index: 35;
-  transform: translateY(-50%);
   transition: transform 380ms var(--ease-out);
   margin-top: -22px;
+  pointer-events: none;
 }

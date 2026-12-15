@@ -63,6 +63,7 @@ export default function Home() {
   if (state.status === 'error') return <ErrorState message={state.message} onRetry={() => setAttempt((a) => a + 1)} />;
   const total = groups.reduce((n, [, ts]) => n + ts.length, 0);
   const reading = Object.keys(progress).length;
+  const totalChapters = groups.reduce((n, [, ts]) => n + ts.reduce((m, t) => m + t.chapters, 0), 0);
   return (
     <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 text-secondaryColour">
       <Helmet><title>Home | Carrot Reader</title></Helmet>
@@ -71,7 +72,7 @@ export default function Home() {
       <section className="relative overflow-hidden rounded-cardlg mt-6 px-6 py-10 sm:px-10"
         style={{ background: 'linear-gradient(120deg, color-mix(in srgb, var(--accent) 22%, var(--panelBackgroundColour)), var(--panelBackgroundColour) 60%)', boxShadow: 'var(--shadow-md)' }}>
         <img src={Logo} alt="" width={150} height={150} aria-hidden="true"
-          className="pointer-events-none absolute -right-4 -bottom-8 opacity-25 sm:opacity-40"
+          className="pointer-events-none absolute right-0 -bottom-6 w-24 h-24 opacity-20 sm:-right-4 sm:-bottom-8 sm:w-[150px] sm:h-[150px] sm:opacity-40"
           style={{ animation: 'float-slow 6s ease-in-out infinite' }} />
         <p className="eyebrow">KaratsubaScans</p>
         <h1 className="heading mt-1" style={{ fontSize: 'clamp(2rem, 5vw, 3rem)' }}>
@@ -82,6 +83,13 @@ export default function Home() {
             ? `${total} title${total === 1 ? '' : 's'} in the library${reading ? ` · ${reading} in progress` : ''}. Pick up right where you left off.`
             : 'Loading the library…'}
         </p>
+        {state.status === 'ready' && (
+          <div className="relative z-10 flex flex-wrap gap-2 pt-5" aria-label="Library statistics">
+            <span className="chip">{total} title{total === 1 ? '' : 's'}</span>
+            <span className="chip">{totalChapters} chapters</span>
+            {reading > 0 && <span className="chip">{reading} in progress</span>}
+          </div>
+        )}
       </section>
 
       <div className="flex flex-wrap items-center gap-3 pt-8 pb-2">
@@ -120,8 +128,8 @@ export default function Home() {
                 const p = progress[item.mangafile];
                 const pct = p && item.chapters ? Math.min(100, Math.round(((p.chapter + 1) / item.chapters) * 100)) : 0;
                 return (
-                  <Reveal key={item.mangafile} delay={Math.min(i, 9) * 60}>
-                    <article className="group relative overflow-hidden rounded-card bg-panelBackgroundColour"
+                  <Reveal key={item.mangafile} delay={Math.min(i, 9) * 60} className="h-full">
+                    <article className="group relative flex h-full flex-col overflow-hidden rounded-card bg-panelBackgroundColour"
                       style={{ boxShadow: 'var(--shadow-sm)', transition: 'transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out)' }}
                       onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-6px)'; e.currentTarget.style.boxShadow = 'var(--shadow-lg)'; }}
                       onMouseLeave={(e) => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = 'var(--shadow-sm)'; }}>
@@ -147,10 +155,10 @@ export default function Home() {
                         </span>
                       </Link>
                       {p && (
-                        <div className="p-3 pt-2.5">
+                        <div className="mt-auto p-3 pt-2.5">
                           <div className="mb-2 h-1.5 overflow-hidden rounded-full" style={{ background: 'color-mix(in srgb, var(--primaryColour) 15%, transparent)' }}
                             role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${item.title} reading progress`}>
-                            <div className="h-full rounded-full" style={{ width: `${pct}%`, background: 'linear-gradient(90deg, #fbbf24, var(--accent-strong))', transition: 'width 700ms var(--ease-out)' }} />
+                            <div className="h-full rounded-full" style={{ width: `${Math.max(pct, 4)}%`, minWidth: '0.75rem', background: 'linear-gradient(90deg, #fbbf24, var(--accent-strong))', transition: 'width 700ms var(--ease-out)' }} />
                           </div>
                           <Link to={`/read/${item.mangafile}/${p.chapter + 1}/${p.page + 1}`} className="btn btn-accent w-full">
                             Continue ch. {p.chapter + 1}

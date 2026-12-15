@@ -38,13 +38,16 @@
   animation: tap-flash 320ms var(--ease-out) both;
 }
 .reader-progress {
-  position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 40;
-  background: color-mix(in srgb, var(--primaryColour) 14%, transparent);
+  position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 60;
+  background: color-mix(in srgb, var(--primaryColour) 18%, transparent);
+  pointer-events: none;
 }
 .reader-progress > div {
   height: 100%;
-  background: linear-gradient(90deg, #fbbf24, var(--accent-strong));
+  background: linear-gradient(90deg, #fbbf24, var(--accent), var(--accent-strong));
   border-radius: 0 999px 999px 0;
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--accent) 65%, transparent);
+  min-width: 3px;
   transition: width 360ms var(--ease-out);
 }
 .reader-bar {

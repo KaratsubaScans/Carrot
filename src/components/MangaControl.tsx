@@ -27,7 +27,7 @@ export default function MangaControl(props: Props) {
   const effectiveMode = isManga ? readerSettings.readerMode : ReaderMode.longStrip;
   const effectiveSizing = isManga ? readerSettings.imageSizing : ImageSizing.original;
   return (
-    <div className="menuWrapper no-scrollbar pr-12">
+    <div className="menuWrapper">
       <div className="menu-toggle-wrap" style={{ transform: readerSettings.menuOpen ? 'translateX(min(20rem, 85vw))' : 'translateX(0)' }}>
         <button type="button" aria-label={readerSettings.menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={readerSettings.menuOpen}
           onClick={() => updateReaderSettings({ menuOpen: !readerSettings.menuOpen })}
@@ -36,7 +36,7 @@ export default function MangaControl(props: Props) {
         </button>
       </div>
       <div className={`menu glass ${readerSettings.menuOpen ? '' : 'menu-closed'}`} aria-hidden={!readerSettings.menuOpen}>
-        <div>
+        <div className="pt-1">
           <TitleIcon className="float-left mr-2" />
           <div className="heading"><Link to={`/manga/${props.mangafile}`}>{props.mangaName}</Link></div>
         </div>

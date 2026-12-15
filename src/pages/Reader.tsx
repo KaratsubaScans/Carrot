@@ -93,6 +93,33 @@ export default function Reader() {
     if (ready) saveProgress(mangafile, chapterIndex, page);
   }, [ready, mangafile, chapterIndex, page]);
 
+  // Scroll-spy fallback: IO with a centre band can skip pages on fast
+  // scrolls / at the end card, leaving the bottom bar stale. On scroll,
+  // current page = the one crossing viewport centre (or last above it).
+  useEffect(() => {
+    if (!ready || mode !== ReaderMode.longStrip) return;
+    let raf = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        if (!positioned.current) return;
+        const mid = window.innerHeight / 2;
+        let current = -1;
+        pageRefs.current.forEach((el, i) => {
+          if (!el) return;
+          const r = el.getBoundingClientRect();
+          if (r.top <= mid) current = i;
+        });
+        if (current >= 0) setPage((prev) => {
+          if (prev !== current) navigate(`/read/${mangafile}/${chapterIndex + 1}/${current + 1}`, { replace: true });
+          return current;
+        });
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => { window.removeEventListener('scroll', onScroll); cancelAnimationFrame(raf); };
+  }, [ready, mode, mangafile, chapterIndex, navigate]);
+
   const goChapter = useCallback((index: number, targetPage = 1) => {
     navigate(`/read/${mangafile}/${index + 1}/${targetPage}`);
   }, [mangafile, navigate]);
@@ -214,7 +241,7 @@ export default function Reader() {
           const hidden = mode === ReaderMode.singlePage && ind !== page;
           if (hidden) return null;
           return (
-            <InView as="div" key={p.name} threshold={0.5}
+            <InView as="div" key={p.name} threshold={0} rootMargin="-45% 0px -45% 0px"
               ref={(el: unknown) => { pageRefs.current[ind] = el as HTMLDivElement | null; }}
               onChange={(inView) => {
                 if (inView && positioned.current && mode === ReaderMode.longStrip && ind !== page) {
