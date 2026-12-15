@@ -53,7 +53,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                 Library
               </Link>
               <label className="sr-only" htmlFor="header-theme">Colour theme</label>
-              <select id="header-theme" className="dropdown max-w-[9.5rem] sm:max-w-none" value={theme}
+              <select id="header-theme" className="dropdown max-w-[6.75rem] sm:max-w-none" value={theme}
                 onChange={(e) => changeTheme(e.currentTarget.value)}>
                 {Object.keys(colourThemes).map((t) => <option value={t} key={t}>{t}</option>)}
               </select>
@@ -64,13 +64,13 @@ export default function Layout({ children }: { children: ReactNode }) {
       <main key={routeKey} className="page-enter flex-1">{children}</main>
       {!isReader && (
         <footer className="mt-16 border-t" style={{ borderColor: 'var(--hairline)' }}>
-          <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] flex flex-wrap items-center gap-x-6 gap-y-3">
+          <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] flex flex-col sm:flex-row flex-wrap sm:items-center gap-x-6 gap-y-2">
             <span className="flex items-center gap-2 font-bold">
               <img src={Logo} alt="" width={28} height={28} />
               Carrot — KaratsubaScans
             </span>
             <span className="subtitle">Open-source online manga reader.</span>
-            <nav aria-label="Footer" className="ml-auto flex gap-4">
+            <nav aria-label="Footer" className="sm:ml-auto flex gap-4">
               <Link to="/" className="footer-link link-underline min-h-11 inline-flex items-center font-semibold">Library</Link>
               <a href="https://github.com/KaratsubaScans/Carrot" target="_blank" rel="noreferrer"
                 className="footer-link link-underline min-h-11 inline-flex items-center font-semibold">GitHub</a>

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import { InView } from 'react-intersection-observer';
 import MangaControl from 'components/MangaControl';
 import ErrorState from 'components/ErrorState';
 import NotFound from './NotFound';
@@ -40,7 +39,13 @@ export default function Reader() {
   useEffect(() => { pokeBar(); return () => window.clearTimeout(barTimer.current); }, [pokeBar]);
   const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
   const positioned = useRef(false);
+  const spyQuietUntil = useRef(0);
   const touchX = useRef<number | null>(null);
+  const touchStart = useRef<{ x: number; y: number; t: number } | null>(null);
+  const lastTouchNav = useRef(0);
+  const menuOpenedAt = useRef(0);
+  const pageRef = useRef(0);
+  pageRef.current = page;
 
   const chapterIndex = Number.isInteger(chapterParam) ? chapterParam - 1 : -1;
 
@@ -82,8 +87,10 @@ export default function Reader() {
   useEffect(() => {
     if (!ready || positioned.current) return;
     const t = window.setTimeout(() => {
-      pageRefs.current[page]?.scrollIntoView({ block: 'start' });
       positioned.current = true;
+      // Don't let the spy fight the initial (smooth) scroll to a deep link.
+      spyQuietUntil.current = Date.now() + 800;
+      pageRefs.current[page]?.scrollIntoView({ block: 'start' });
     }, 50);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -93,32 +100,53 @@ export default function Reader() {
     if (ready) saveProgress(mangafile, chapterIndex, page);
   }, [ready, mangafile, chapterIndex, page]);
 
-  // Scroll-spy fallback: IO with a centre band can skip pages on fast
-  // scrolls / at the end card, leaving the bottom bar stale. On scroll,
-  // current page = the one crossing viewport centre (or last above it).
+  // Scroll-spy (long-strip): a single IntersectionObserver with a centre
+  // band over the page elements, plus an rAF scroll fallback for fast
+  // scrolls / the end card. NOTE: page elements are plain divs — the old
+  // code passed a ref to react-intersection-observer's <InView> class
+  // component, so the ref received the component instance, scrollIntoView
+  // threw, `positioned` stayed false, and page state never advanced.
+  const syncPage = useCallback((current: number) => {
+    if (current < 0 || current === pageRef.current) return;
+    pageRef.current = current;
+    setPage(current);
+    navigate(`/read/${mangafile}/${chapterIndex + 1}/${current + 1}`, { replace: true });
+  }, [mangafile, chapterIndex, navigate]);
+
   useEffect(() => {
     if (!ready || mode !== ReaderMode.longStrip) return;
+    const io = new IntersectionObserver((entries) => {
+      if (!positioned.current || Date.now() < spyQuietUntil.current) return;
+      for (const e of entries) {
+        if (e.isIntersecting) syncPage(Number((e.target as HTMLElement).dataset.pageIndex));
+      }
+    }, { rootMargin: '-45% 0px -45% 0px', threshold: 0 });
+    pageRefs.current.forEach((el) => { if (el) io.observe(el); });
     let raf = 0;
     const onScroll = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
-        if (!positioned.current) return;
+        if (!positioned.current || Date.now() < spyQuietUntil.current) return;
         const mid = window.innerHeight / 2;
         let current = -1;
         pageRefs.current.forEach((el, i) => {
-          if (!el) return;
-          const r = el.getBoundingClientRect();
-          if (r.top <= mid) current = i;
+          if (el && el.getBoundingClientRect().top <= mid) current = i;
         });
-        if (current >= 0) setPage((prev) => {
-          if (prev !== current) navigate(`/read/${mangafile}/${chapterIndex + 1}/${current + 1}`, { replace: true });
-          return current;
-        });
+        syncPage(current);
+        // Auto-hide the menu once the reader is actually scrolling
+        // (not in the first moments after opening it).
+        if (settings.menuOpen && window.scrollY > 160 && Date.now() - menuOpenedAt.current > 1200) {
+          updateSettings({ menuOpen: false });
+        }
       });
     };
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => { window.removeEventListener('scroll', onScroll); cancelAnimationFrame(raf); };
-  }, [ready, mode, mangafile, chapterIndex, navigate]);
+    return () => { io.disconnect(); window.removeEventListener('scroll', onScroll); cancelAnimationFrame(raf); };
+    // updateSettings/settings.menuOpen read fresh via closure re-subscribe
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, mode, syncPage, settings.menuOpen]);
+
+  useEffect(() => { if (settings.menuOpen) menuOpenedAt.current = Date.now(); }, [settings.menuOpen]);
 
   const goChapter = useCallback((index: number, targetPage = 1) => {
     navigate(`/read/${mangafile}/${index + 1}/${targetPage}`);
@@ -218,17 +246,33 @@ export default function Reader() {
       <div className="mangaimage-container" aria-busy={load.status === 'loading'} key={chapterIndex}
         onMouseMove={pokeBar}
         onMouseDown={(e) => {
-          if (e.button !== 0) return;
+          if (e.button !== 0 || Date.now() - lastTouchNav.current < 700) return;
           const left = e.clientX < window.innerWidth / 2;
           setFlash({ side: left ? 'left' : 'right', key: Date.now() });
           if (left) previousPage(true); else nextPage(true);
         }}
-        onTouchStart={(e) => { touchX.current = e.touches[0].clientX; pokeBar(); }}
+        onTouchStart={(e) => {
+          touchX.current = e.touches[0].clientX;
+          touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+          pokeBar();
+        }}
         onTouchEnd={(e) => {
-          if (touchX.current === null) return;
-          const dx = e.changedTouches[0].clientX - touchX.current;
-          touchX.current = null;
-          if (Math.abs(dx) > 60) (dx < 0 ? nextPage() : previousPage());
+          const start = touchStart.current;
+          touchStart.current = null; touchX.current = null;
+          if (!start) return;
+          const dx = e.changedTouches[0].clientX - start.x;
+          const dy = e.changedTouches[0].clientY - start.y;
+          if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) {
+            lastTouchNav.current = Date.now();
+            (dx < 0 ? nextPage() : previousPage());
+          } else if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && Date.now() - start.t < 350
+            && !(e.target as HTMLElement).closest('button, a, select, input')) {
+            // Tap left/right half to turn, like the mouse handler.
+            lastTouchNav.current = Date.now();
+            const left = e.changedTouches[0].clientX < window.innerWidth / 2;
+            setFlash({ side: left ? 'left' : 'right', key: Date.now() });
+            if (left) previousPage(true); else nextPage(true);
+          }
         }}>
         {load.status === 'loading' && (
           <div className="flex w-full flex-col items-center gap-4 p-6" role="status" aria-label="Loading chapter">
@@ -241,14 +285,8 @@ export default function Reader() {
           const hidden = mode === ReaderMode.singlePage && ind !== page;
           if (hidden) return null;
           return (
-            <InView as="div" key={p.name} threshold={0} rootMargin="-45% 0px -45% 0px"
-              ref={(el: unknown) => { pageRefs.current[ind] = el as HTMLDivElement | null; }}
-              onChange={(inView) => {
-                if (inView && positioned.current && mode === ReaderMode.longStrip && ind !== page) {
-                  setPage(ind);
-                  navigate(`/read/${mangafile}/${chapterIndex + 1}/${ind + 1}`, { replace: true });
-                }
-              }}
+            <div key={p.name} data-page-index={ind}
+              ref={(el) => { pageRefs.current[ind] = el; }}
               className={`page-wrap ${sizingClass}`}
               style={mode === ReaderMode.longStrip && !loadedPages.has(ind) && !failedPages.has(ind)
                 ? { minHeight: '70dvh', width: 'min(100%, 56rem)' } : undefined}>
@@ -273,7 +311,7 @@ export default function Reader() {
                   )}
                 </>
               )}
-            </InView>
+            </div>
           );
         })}
         {ready && pages.length > 0 && mode === ReaderMode.longStrip && (
@@ -303,14 +341,14 @@ export default function Reader() {
           <div className={`reader-bar glass ${barVisible ? 'is-visible' : ''}`}
             onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
             <button type="button" className="icon-btn" aria-label="Previous page" onClick={() => previousPage()}>‹</button>
-            <span className="min-w-24 text-center font-bold tabular-nums" aria-live="polite">
+            <span className="min-w-16 sm:min-w-24 text-center font-bold tabular-nums" aria-live="polite">
               {page + 1} <span className="opacity-60">/ {pages.length}</span>
             </span>
             <button type="button" className="icon-btn" aria-label="Next page" onClick={() => nextPage()}>›</button>
             <span className="hidden sm:block h-6 w-px" style={{ background: 'var(--hairline)' }} aria-hidden="true" />
             <span className="hidden sm:block subtitle">Ch. {chapters[chapterIndex]?.label}</span>
             {chapterIndex + 1 < chapters.length && (
-              <button type="button" className="btn btn-accent" onClick={nextChapter}>Next ch. →</button>
+              <button type="button" className="btn btn-accent px-3 sm:px-4" onClick={nextChapter}>Next ch. →</button>
             )}
           </div>
         </>

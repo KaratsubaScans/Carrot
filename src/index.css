@@ -29,6 +29,8 @@
 }
 
 html { scroll-behavior: smooth; }
+html, body { overflow-x: clip; }
+img { max-width: 100%; }
 body {
   margin: 0;
   font-family: -apple-system, system-ui, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -158,6 +160,7 @@ body {
 
   .dropdown {
     @apply p-2 min-h-11 text-primaryColour rounded-xl;
+    font-size: 16px; /* >=16px prevents iOS focus zoom */
     background: var(--backgroundColour);
     border: 1px solid var(--hairline);
     transition: border-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);

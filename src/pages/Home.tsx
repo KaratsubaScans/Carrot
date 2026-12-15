@@ -67,9 +67,9 @@ export default function Home() {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 text-secondaryColour">
       <Helmet><title>Home | Carrot Reader</title></Helmet>
-      <div className="h-[4.5rem]" />
+      <div className="nav-spacer" />
       {/* Hero */}
-      <section className="relative overflow-hidden rounded-cardlg mt-6 px-6 py-10 sm:px-10"
+      <section className="relative overflow-hidden rounded-cardlg mt-4 sm:mt-6 px-5 py-8 sm:px-10 sm:py-10"
         style={{ background: 'linear-gradient(120deg, color-mix(in srgb, var(--accent) 22%, var(--panelBackgroundColour)), var(--panelBackgroundColour) 60%)', boxShadow: 'var(--shadow-md)' }}>
         <img src={Logo} alt="" width={150} height={150} aria-hidden="true"
           className="pointer-events-none absolute right-0 -bottom-6 w-24 h-24 opacity-20 sm:-right-4 sm:-bottom-8 sm:w-[150px] sm:h-[150px] sm:opacity-40"
@@ -94,10 +94,10 @@ export default function Home() {
 
       <div className="flex flex-wrap items-center gap-3 pt-8 pb-2">
         <h2 className="title">Library</h2>
-        <div className="ml-auto flex items-center gap-2" role="group" aria-label="Sort titles">
+        <div className="ml-auto flex max-w-full items-center gap-2 overflow-x-auto no-scrollbar" role="group" aria-label="Sort titles">
           {([['title', 'A–Z'], ['recent', 'Recently read'], ['chapters', 'Most chapters']] as [Sort, string][]).map(([v, label]) => (
             <button key={v} type="button" aria-pressed={sort === v} onClick={() => setSort(v)}
-              className={`btn ${sort === v ? 'btn-accent' : ''}`} style={{ minHeight: 44 }}>{label}</button>
+              className={`btn flex-none px-3 sm:px-4 ${sort === v ? 'btn-accent' : ''}`} style={{ minHeight: 44 }}>{label}</button>
           ))}
         </div>
       </div>

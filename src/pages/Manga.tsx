@@ -46,7 +46,7 @@ export default function Manga() {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 text-secondaryColour">
       <Helmet><title>{state.status === 'ready' ? state.metadata.title : 'Manga'} | Carrot Reader</title></Helmet>
-      <div className="h-[4.5rem]" />
+      <div className="nav-spacer" />
       <Link to="/" className="link-underline mt-4 inline-flex min-h-11 items-center gap-1 font-semibold">
         <span aria-hidden="true">←</span> Library
       </Link>
@@ -66,10 +66,10 @@ export default function Manga() {
               style={{ filter: 'blur(28px) saturate(1.3)', opacity: 0.55 }} />
             <div aria-hidden="true" className="absolute inset-0"
               style={{ background: 'linear-gradient(100deg, color-mix(in srgb, var(--panelBackgroundColour) 92%, transparent) 30%, color-mix(in srgb, var(--panelBackgroundColour) 55%, transparent))' }} />
-            <div className="relative flex flex-col gap-6 p-6 sm:flex-row sm:p-8">
+            <div className="relative flex flex-col gap-5 p-5 sm:flex-row sm:gap-6 sm:p-8">
               <img src={cover} alt={`${state.metadata.title} cover`}
                 loading="eager" decoding="async" referrerPolicy="no-referrer" width={288} height={432}
-                className="w-44 shrink-0 self-start rounded-card object-cover aspect-[2/3] sm:w-56"
+                className="w-40 shrink-0 self-center rounded-card object-cover aspect-[2/3] sm:w-56 sm:self-start"
                 style={{ boxShadow: 'var(--shadow-lg)', animation: 'pop-in var(--dur-slow) var(--ease-spring) both' }}
                 onError={(e) => { if (e.currentTarget.src !== window.location.origin + PLACEHOLDER_IMG) e.currentTarget.src = PLACEHOLDER_IMG; }} />
               <div className="min-w-0 flex-1" style={{ animation: 'rise-in var(--dur-slow) var(--ease-out) 80ms both' }}>
@@ -88,16 +88,16 @@ export default function Manga() {
                     <div className="h-full rounded-full" style={{ width: `${pct}%`, background: 'linear-gradient(90deg, #fbbf24, var(--accent-strong))', transition: 'width 700ms var(--ease-out)' }} />
                   </div>
                 )}
-                <div className="flex flex-wrap gap-3 pt-5">
+                <div className="flex flex-col gap-3 pt-5 sm:flex-row sm:flex-wrap">
                   {progress ? (
-                    <Link className="btn btn-accent" to={`/read/${mangafile}/${progress.chapter + 1}/${progress.page + 1}`}>
+                    <Link className="btn btn-accent w-full sm:w-auto" to={`/read/${mangafile}/${progress.chapter + 1}/${progress.page + 1}`}>
                       Continue chapter {state.chapters[progress.chapter]?.label ?? progress.chapter + 1}, page {progress.page + 1}
                     </Link>
                   ) : total > 0 && (
-                    <Link className="btn btn-accent" to={`/read/${mangafile}/1/1`}>Start reading</Link>
+                    <Link className="btn btn-accent w-full sm:w-auto" to={`/read/${mangafile}/1/1`}>Start reading</Link>
                   )}
                   {total > 0 && (
-                    <Link className="btn" to={`/read/${mangafile}/${total}/1`}>Latest chapter</Link>
+                    <Link className="btn w-full sm:w-auto" to={`/read/${mangafile}/${total}/1`}>Latest chapter</Link>
                   )}
                 </div>
               </div>
@@ -106,16 +106,16 @@ export default function Manga() {
 
           {/* Sticky chapter toolbar */}
           <div className="glass sticky z-20 -mx-2 mt-8 flex flex-wrap items-center gap-3 rounded-card px-4 py-2"
-            style={{ top: '4.75rem', boxShadow: 'var(--shadow-md)', border: '1px solid var(--hairline)' }}>
+            style={{ top: 'calc(3.75rem + env(safe-area-inset-top))', boxShadow: 'var(--shadow-md)', border: '1px solid var(--hairline)' }}>
             <h2 className="title">Chapters <span className="opacity-60">({total})</span></h2>
             <button type="button" className="btn" aria-pressed={desc} onClick={() => setDesc((d) => !d)}>
               <span aria-hidden="true" className="inline-block transition-transform duration-300 ease-spring" style={{ transform: desc ? 'rotate(180deg)' : 'none' }}>↓</span>
               {desc ? 'Newest first' : 'Oldest first'}
             </button>
-            <span className="ml-auto flex items-center gap-2">
+            <span className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none">
               <label className="subtitle" htmlFor="jump">Jump to</label>
               <input id="jump" inputMode="numeric" placeholder="Ch. #"
-                className="dropdown w-24" value={jump} onChange={(e) => setJump(e.currentTarget.value)} />
+                className="dropdown w-20 min-w-0 sm:w-24" value={jump} onChange={(e) => setJump(e.currentTarget.value)} />
               {jumpIdx >= 0 && (
                 <Link className="btn btn-accent" style={{ animation: 'pop-in var(--dur) var(--ease-spring) both' }}
                   to={`/read/${mangafile}/${jumpIdx + 1}/1`}>Go</Link>

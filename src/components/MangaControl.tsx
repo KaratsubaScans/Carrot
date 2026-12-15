@@ -86,15 +86,15 @@ export default function MangaControl(props: Props) {
           </select>
         </div>
         <div>
-          <button type="button" onClick={() => setIsOpenHotKeys(true)} className="btn">HotKeys</button>
+          <button type="button" onClick={() => setIsOpenHotKeys(true)} className="btn w-full sm:w-auto">HotKeys</button>
           <Modal title="HotKeys" isOpen={isOpenHotKeys} setIsOpen={setIsOpenHotKeys} buttonMsg="Close">
             <HotKeys settings={keyBindings} setSettings={setKeyBindings} />
           </Modal>
         </div>
-        <div className="regular flex items-center">
+        <div className="regular flex min-h-11 items-center">
           <input type="checkbox" className="switch" id="autoLoadChapter" checked={readerSettings.autoLoadChapter}
             onChange={() => updateReaderSettings({ autoLoadChapter: !readerSettings.autoLoadChapter })} />
-          <label htmlFor="autoLoadChapter" className="px-2">Autoload next/previous chapters</label>
+          <label htmlFor="autoLoadChapter" className="flex min-h-11 cursor-pointer items-center px-2">Autoload next/previous chapters</label>
         </div>
         <div className="control-title">
           <button type="button" aria-label="Share this page" className="icon-btn" onClick={() => setIsOpenShare(true)}><ShareIcon /></button>

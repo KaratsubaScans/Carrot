@@ -1,7 +1,7 @@
 .mangaimage-container {
   @apply flex flex-col items-center;
   gap: 0.75rem;
-  padding: 0.75rem 0 max(6rem, env(safe-area-inset-bottom));
+  padding: 0.75rem max(0.5rem, env(safe-area-inset-right)) max(6rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left));
   animation: fade-in var(--dur-slow) var(--ease-out) both;
   -webkit-tap-highlight-color: transparent;
 }
@@ -9,6 +9,7 @@
 .FitWidth { width: 100%; max-width: 100%; }
 .page-wrap {
   position: relative;
+  max-width: 100%;
   border-radius: 6px;
   overflow: hidden;
   background: color-mix(in srgb, var(--primaryColour) 8%, var(--panelBackgroundColour));
@@ -52,6 +53,7 @@
 }
 .reader-bar {
   position: fixed; left: 50%; z-index: 40;
+  max-width: calc(100vw - 1rem);
   bottom: max(1rem, env(safe-area-inset-bottom));
   display: flex; align-items: center; gap: 0.35rem;
   padding: 0.4rem 0.6rem; border-radius: 999px;
@@ -72,4 +74,15 @@
   border: 1px solid var(--hairline);
   box-shadow: var(--shadow-md);
   animation: pop-in var(--dur-slow) var(--ease-spring) both;
+}
+
+@media (max-width: 480px) {
+  .reader-bar { gap: 0.15rem; padding: 0.35rem 0.45rem; bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+  .end-card { padding: 1.5rem 1rem; margin-top: 1.5rem; }
+  .end-card .btn { flex: 1 1 100%; }
+  .menu { padding-left: max(1.25rem, env(safe-area-inset-left)); }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .reader-bar { bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+  .menu { gap: 1rem; }
 }
