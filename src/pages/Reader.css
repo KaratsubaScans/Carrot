@@ -6,6 +6,11 @@
   -webkit-tap-highlight-color: transparent;
 }
 .FitHeight { height: 100dvh; }
+/* Long-strip (manga): pages flow at natural aspect, capped width, no
+   100dvh letterboxing or load-time height jumps. */
+.mangaimage-container.is-strip .page-wrap { width: min(100%, 56rem); }
+.mangaimage-container.is-strip .page-wrap.FitHeight { height: auto; }
+.mangaimage-container.is-strip .page-wrap.FitWidth { width: min(100%, 56rem); }
 .FitWidth { width: 100%; max-width: 100%; }
 .page-wrap {
   position: relative;

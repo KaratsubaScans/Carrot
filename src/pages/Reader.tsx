@@ -168,7 +168,11 @@ export default function Reader() {
     } catch { goChapter(chapterIndex - 1, 1); }
   }, [ready, chapterIndex, goChapter, mangafile]);
 
-  const scrollByPage = (dir: 1 | -1) => window.scrollBy({ top: dir * window.innerHeight * 0.8, behavior: 'smooth' });
+  const scrollByPage = (dir: 1 | -1) => {
+    const target = pageRefs.current[page + dir];
+    if (target) target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    else window.scrollBy({ top: dir * window.innerHeight * 0.8, behavior: 'smooth' });
+  };
   const nextPage = useCallback((clicked = false) => {
     setDir(1);
     if (!ready || ready.pages.length === 0) return;
@@ -243,7 +247,7 @@ export default function Reader() {
         nextPage={() => nextPage()} previousPage={() => previousPage()}
         updatePage={(n) => updatePage(n)}
       />
-      <div className="mangaimage-container" aria-busy={load.status === 'loading'} key={chapterIndex}
+      <div className={`mangaimage-container ${mode === ReaderMode.longStrip ? 'is-strip' : 'is-single'}`} aria-busy={load.status === 'loading'} key={chapterIndex}
         onMouseDown={(e) => {
           if (e.button !== 0 || Date.now() - lastTouchNav.current < 700) return;
           const left = e.clientX < window.innerWidth / 2;
@@ -287,7 +291,7 @@ export default function Reader() {
               ref={(el) => { pageRefs.current[ind] = el; }}
               className={`page-wrap ${sizingClass}`}
               style={mode === ReaderMode.longStrip && !loadedPages.has(ind) && !failedPages.has(ind)
-                ? { minHeight: '70dvh', width: 'min(100%, 56rem)' } : undefined}>
+                ? { aspectRatio: '2 / 3', width: 'min(100%, 56rem)' } : undefined}>
               {failedPages.has(ind) ? (
                 <div className="p-6 text-center">
                   <p className="regular">Page {ind + 1} failed to load.</p>
@@ -300,7 +304,7 @@ export default function Reader() {
                     alt={`Page ${ind + 1}`}
                     loading={ind <= page + 1 ? 'eager' : 'lazy'} decoding="async"
                     fetchPriority={ind === page ? 'high' : 'auto'}
-                    className={`page-img w-full h-full object-contain ${loadedPages.has(ind) ? 'is-loaded' : ''}`}
+                    className={`page-img w-full ${mode === ReaderMode.singlePage ? 'h-full object-contain' : 'h-auto block'} ${loadedPages.has(ind) ? 'is-loaded' : ''}`}
                     style={mode === ReaderMode.singlePage ? { animation: `${dir === 1 ? 'page-in-next' : 'page-in-prev'} var(--dur) var(--ease-out) both` } : undefined}
                     onLoad={() => setLoadedPages((s) => new Set(s).add(ind))}
                     onError={() => setFailedPages((s) => new Set(s).add(ind))} />
