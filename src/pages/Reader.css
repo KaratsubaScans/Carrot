@@ -51,19 +51,6 @@
   min-width: 3px;
   transition: width 360ms var(--ease-out);
 }
-.reader-bar {
-  position: fixed; left: 50%; z-index: 40;
-  max-width: calc(100vw - 1rem);
-  bottom: max(1rem, env(safe-area-inset-bottom));
-  display: flex; align-items: center; gap: 0.35rem;
-  padding: 0.4rem 0.6rem; border-radius: 999px;
-  border: 1px solid var(--hairline);
-  box-shadow: var(--shadow-lg);
-  opacity: 0; pointer-events: none;
-  transform: translate(-50%, 16px) scale(0.97);
-  transition: opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-spring);
-}
-.reader-bar.is-visible { opacity: 1; pointer-events: auto; transform: translate(-50%, 0) scale(1); }
 .end-card {
   margin: 2.5rem 1rem 1rem;
   max-width: 36rem; width: calc(100% - 2rem);
@@ -77,12 +64,10 @@
 }
 
 @media (max-width: 480px) {
-  .reader-bar { gap: 0.1rem; max-width: calc(100vw - 0.75rem); padding: 0.35rem 0.45rem; bottom: max(0.75rem, env(safe-area-inset-bottom)); }
-  .end-card { padding: 1.5rem 1rem; margin-top: 1.5rem; }
+    .end-card { padding: 1.5rem 1rem; margin-top: 1.5rem; }
   .end-card .btn { flex: 1 1 100%; }
   .menu { padding-left: max(1.25rem, env(safe-area-inset-left)); }
 }
 @media (max-height: 480px) and (orientation: landscape) {
-  .reader-bar { bottom: max(0.5rem, env(safe-area-inset-bottom)); }
-  .menu { gap: 1rem; }
+    .menu { gap: 1rem; }
 }

@@ -33,15 +33,7 @@ export default function Reader() {
   const [failedPages, setFailedPages] = useState<Set<number>>(new Set());
   const [loadedPages, setLoadedPages] = useState<Set<number>>(new Set());
   const [flash, setFlash] = useState<{ side: 'left' | 'right'; key: number } | null>(null);
-  const [barVisible, setBarVisible] = useState(true);
   const [dir, setDir] = useState<1 | -1>(1);
-  const barTimer = useRef<number | undefined>(undefined);
-  const pokeBar = useCallback(() => {
-    setBarVisible(true);
-    window.clearTimeout(barTimer.current);
-    barTimer.current = window.setTimeout(() => setBarVisible(false), 2800);
-  }, []);
-  useEffect(() => { pokeBar(); return () => window.clearTimeout(barTimer.current); }, [pokeBar]);
   const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
   const positioned = useRef(false);
   const spyQuietUntil = useRef(0);
@@ -252,7 +244,6 @@ export default function Reader() {
         updatePage={(n) => updatePage(n)}
       />
       <div className="mangaimage-container" aria-busy={load.status === 'loading'} key={chapterIndex}
-        onMouseMove={pokeBar}
         onMouseDown={(e) => {
           if (e.button !== 0 || Date.now() - lastTouchNav.current < 700) return;
           const left = e.clientX < window.innerWidth / 2;
@@ -262,7 +253,6 @@ export default function Reader() {
         onTouchStart={(e) => {
           touchX.current = e.touches[0].clientX;
           touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
-          pokeBar();
         }}
         onTouchEnd={(e) => {
           const start = touchStart.current;
@@ -345,19 +335,6 @@ export default function Reader() {
           <div className="reader-progress" role="progressbar" aria-valuenow={page + 1} aria-valuemin={1}
             aria-valuemax={pages.length} aria-label={`Page ${page + 1} of ${pages.length}`}>
             <div style={{ width: `${((page + 1) / pages.length) * 100}%` }} />
-          </div>
-          <div className={`reader-bar glass ${barVisible && !settings.menuOpen ? 'is-visible' : ''}`}
-            onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
-            <button type="button" className="icon-btn" aria-label="Previous page" onClick={() => previousPage()}>‹</button>
-            <span className="min-w-14 sm:min-w-20 text-center text-[15px] font-bold tabular-nums whitespace-nowrap" aria-live="polite">
-              {page + 1} <span className="opacity-60">/ {pages.length}</span>
-            </span>
-            <button type="button" className="icon-btn" aria-label="Next page" onClick={() => nextPage()}>›</button>
-            <span className="hidden sm:block h-6 w-px" style={{ background: 'var(--hairline)' }} aria-hidden="true" />
-            <span className="hidden sm:block subtitle">Ch. {chapters[chapterIndex]?.label}</span>
-            {chapterIndex + 1 < chapters.length && (
-              <button type="button" className="btn btn-accent flex-none px-3 sm:px-4" onClick={nextChapter}>Next ch. →</button>
-            )}
           </div>
         </>
       )}
