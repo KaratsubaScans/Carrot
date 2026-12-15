@@ -14,7 +14,14 @@ export default function App() {
       <BrowserRouter>
         <Layout>
           <ErrorBoundary>
-            <Suspense fallback={<p className="regular p-6 pt-28" role="status">Loading…</p>}>
+            <Suspense fallback={(
+              <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 pt-28" role="status" aria-label="Loading">
+                <div className="skeleton h-64" />
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6">
+                  {Array.from({ length: 4 }).map((_, i) => <div key={i} className="skeleton aspect-[2/3]" style={{ animationDelay: `${i * 70}ms` }} />)}
+                </div>
+              </div>
+            )}>
               <Routes>
                 <Route path="/" element={<Home />} />
                 <Route path="/read/:mangafile/:chapter/:page" element={<Reader />} />

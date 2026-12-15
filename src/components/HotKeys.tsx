@@ -25,7 +25,7 @@ export default function HotKeys({ settings, setSettings }: Props) {
         <div key={key} className="flex flex-row items-center space-x-4 py-1">
           <span className="flex-grow">{label}:</span>
           <button type="button" aria-label={`Rebind ${label}, currently ${settings[key]}`}
-            className="min-w-11 min-h-11 px-3 rounded border border-primaryColour font-mono"
+            className={`btn font-mono ${listening === key ? 'btn-accent' : ''}`} style={listening === key ? { animation: 'toast-in var(--dur) var(--ease-spring) both' } : undefined}
             onClick={() => setListening(key)} onKeyDown={listening === key ? capture(key) : undefined}
             onBlur={() => setListening(null)}>
             {listening === key ? 'press…' : settings[key]}

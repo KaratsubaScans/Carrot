@@ -4,10 +4,10 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, { 
   static getDerivedStateFromError() { return { failed: true }; }
   render() {
     if (this.state.failed) return (
-      <div className="p-6 pt-28" role="alert">
+      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 pt-32 text-center" role="alert">
         <h1 className="heading">Something went wrong</h1>
         <p className="regular py-2">The reader hit an unexpected error.</p>
-        <button type="button" className="min-h-11 px-4 rounded bg-panelBackgroundColour" onClick={() => window.location.assign('/')}>Return home</button>
+        <button type="button" className="btn btn-accent" onClick={() => window.location.assign('/')}>Return home</button>
       </div>
     );
     return this.props.children;

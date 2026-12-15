@@ -4,8 +4,8 @@ import { Helmet } from 'react-helmet-async';
 import { Metadata, Chapter } from 'types/reader.types';
 import { getMetadata, getChapters, HttpError, isValidMangafile } from 'utils/requests';
 import { PLACEHOLDER_IMG } from 'config';
-import Loader from 'components/Loader';
 import ErrorState from 'components/ErrorState';
+import Reveal from 'components/Reveal';
 import NotFound from './NotFound';
 import { loadProgress } from 'utils/storage';
 
@@ -38,43 +38,127 @@ export default function Manga() {
   if (state.status === 'notfound') return <NotFound />;
   if (state.status === 'error') return <ErrorState message="Could not load this title. The files server may be unreachable." onRetry={() => setAttempt((a) => a + 1)} />;
   const progress = loadProgress()[mangafile];
+  const cover = state.status === 'ready' ? (state.metadata.cover_image || PLACEHOLDER_IMG) : PLACEHOLDER_IMG;
+  const total = state.status === 'ready' ? state.chapters.length : 0;
+  const pct = progress && total ? Math.min(100, Math.round(((progress.chapter + 1) / total) * 100)) : 0;
+  const jumpIdx = state.status === 'ready' && jump
+    ? state.chapters.findIndex((c) => Number(c.label) === Number(jump)) : -1;
   return (
-    <div className="p-6 bg-backgroundColour text-secondaryColour">
+    <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 text-secondaryColour">
       <Helmet><title>{state.status === 'ready' ? state.metadata.title : 'Manga'} | Carrot Reader</title></Helmet>
-      <div className="h-20" />
+      <div className="h-[4.5rem]" />
+      <Link to="/" className="link-underline mt-4 inline-flex min-h-11 items-center gap-1 font-semibold">
+        <span aria-hidden="true">←</span> Library
+      </Link>
       {state.status === 'loading' ? (
-        <div aria-busy="true"><div className="w-72 h-20"><Loader /></div><div className="w-72 h-96"><Loader /></div></div>
+        <div aria-busy="true" aria-label="Loading title" className="pt-2">
+          <div className="skeleton h-64 sm:h-72" />
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 pt-6">
+            {Array.from({ length: 8 }).map((_, i) => <div key={i} className="skeleton h-14" style={{ animationDelay: `${i * 60}ms` }} />)}
+          </div>
+        </div>
       ) : (
         <>
-          <h1 className="heading">{state.metadata.title}</h1>
-          {state.metadata.author && <p className="subtitle">{state.metadata.author}</p>}
-          <div className="flex flex-wrap bg-panelBackgroundColour rounded-md max-w-full">
-            <img src={state.metadata.cover_image || PLACEHOLDER_IMG} alt={`${state.metadata.title} cover`}
-              loading="lazy" decoding="async" referrerPolicy="no-referrer" width={288} height={432}
-              className="rounded-md w-72 max-w-full h-auto object-cover"
-              onError={(e) => { if (e.currentTarget.src !== window.location.origin + PLACEHOLDER_IMG) e.currentTarget.src = PLACEHOLDER_IMG; }} />
-            <p className="regular w-96 max-w-full p-4">{state.metadata.description || 'No description available.'}</p>
-          </div>
-          {progress && <p className="pt-4"><Link className="underline min-h-11 inline-flex items-center"
-            to={`/read/${mangafile}/${progress.chapter + 1}/${progress.page + 1}`}>
-            Continue chapter {state.chapters[progress.chapter]?.label ?? progress.chapter + 1}, page {progress.page + 1}</Link></p>}
-          <div className="flex flex-wrap items-center gap-3 pt-5">
-            <h2 className="title">Chapters ({state.chapters.length})</h2>
-            <button type="button" className="min-h-11 px-3 rounded bg-panelBackgroundColour" onClick={() => setDesc((d) => !d)}>
+          {/* Hero with blurred cover backdrop */}
+          <section className="relative mt-2 overflow-hidden rounded-cardlg" style={{ boxShadow: 'var(--shadow-lg)' }}>
+            <img src={cover} alt="" aria-hidden="true" referrerPolicy="no-referrer"
+              className="absolute inset-0 h-full w-full scale-110 object-cover"
+              style={{ filter: 'blur(28px) saturate(1.3)', opacity: 0.55 }} />
+            <div aria-hidden="true" className="absolute inset-0"
+              style={{ background: 'linear-gradient(100deg, color-mix(in srgb, var(--panelBackgroundColour) 92%, transparent) 30%, color-mix(in srgb, var(--panelBackgroundColour) 55%, transparent))' }} />
+            <div className="relative flex flex-col gap-6 p-6 sm:flex-row sm:p-8">
+              <img src={cover} alt={`${state.metadata.title} cover`}
+                loading="eager" decoding="async" referrerPolicy="no-referrer" width={288} height={432}
+                className="w-44 shrink-0 self-start rounded-card object-cover aspect-[2/3] sm:w-56"
+                style={{ boxShadow: 'var(--shadow-lg)', animation: 'pop-in var(--dur-slow) var(--ease-spring) both' }}
+                onError={(e) => { if (e.currentTarget.src !== window.location.origin + PLACEHOLDER_IMG) e.currentTarget.src = PLACEHOLDER_IMG; }} />
+              <div className="min-w-0 flex-1" style={{ animation: 'rise-in var(--dur-slow) var(--ease-out) 80ms both' }}>
+                <p className="eyebrow">{state.metadata.group || 'KaratsubaScans'}{state.metadata.type ? ` · ${state.metadata.type}` : ''}</p>
+                <h1 className="heading mt-1" style={{ fontSize: 'clamp(1.8rem, 4.5vw, 2.8rem)' }}>{state.metadata.title}</h1>
+                {state.metadata.author && <p className="subtitle pt-1">by {state.metadata.author}</p>}
+                <div className="flex flex-wrap gap-2 pt-4">
+                  <span className="chip">{total} chapter{total === 1 ? '' : 's'}</span>
+                  {total > 0 && <span className="chip">Latest: ch. {state.chapters[total - 1].label}</span>}
+                  {progress && <span className="chip">Progress: {pct}%</span>}
+                </div>
+                <p className="regular max-w-2xl pt-4">{state.metadata.description || 'No description available.'}</p>
+                {progress && (
+                  <div className="mt-4 h-2 max-w-md overflow-hidden rounded-full" style={{ background: 'color-mix(in srgb, var(--primaryColour) 15%, transparent)' }}
+                    role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Reading progress">
+                    <div className="h-full rounded-full" style={{ width: `${pct}%`, background: 'linear-gradient(90deg, #fbbf24, var(--accent-strong))', transition: 'width 700ms var(--ease-out)' }} />
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-3 pt-5">
+                  {progress ? (
+                    <Link className="btn btn-accent" to={`/read/${mangafile}/${progress.chapter + 1}/${progress.page + 1}`}>
+                      Continue chapter {state.chapters[progress.chapter]?.label ?? progress.chapter + 1}, page {progress.page + 1}
+                    </Link>
+                  ) : total > 0 && (
+                    <Link className="btn btn-accent" to={`/read/${mangafile}/1/1`}>Start reading</Link>
+                  )}
+                  {total > 0 && (
+                    <Link className="btn" to={`/read/${mangafile}/${total}/1`}>Latest chapter</Link>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Sticky chapter toolbar */}
+          <div className="glass sticky z-20 -mx-2 mt-8 flex flex-wrap items-center gap-3 rounded-card px-4 py-2"
+            style={{ top: '4.75rem', boxShadow: 'var(--shadow-md)', border: '1px solid var(--hairline)' }}>
+            <h2 className="title">Chapters <span className="opacity-60">({total})</span></h2>
+            <button type="button" className="btn" aria-pressed={desc} onClick={() => setDesc((d) => !d)}>
+              <span aria-hidden="true" className="inline-block transition-transform duration-300 ease-spring" style={{ transform: desc ? 'rotate(180deg)' : 'none' }}>↓</span>
               {desc ? 'Newest first' : 'Oldest first'}
             </button>
-            <label className="subtitle" htmlFor="jump">Jump to chapter</label>
-            <input id="jump" inputMode="numeric" className="w-24 min-h-11 p-2 rounded border border-primaryColour bg-backgroundColour"
-              value={jump} onChange={(e) => setJump(e.currentTarget.value)} />
-            {(() => { const n = Number(jump); const idx = state.chapters.findIndex((c) => Number(c.label) === n);
-              return idx >= 0 ? <Link className="underline min-h-11 inline-flex items-center" to={`/read/${mangafile}/${idx + 1}/1`}>Go</Link> : null; })()}
+            <span className="ml-auto flex items-center gap-2">
+              <label className="subtitle" htmlFor="jump">Jump to</label>
+              <input id="jump" inputMode="numeric" placeholder="Ch. #"
+                className="dropdown w-24" value={jump} onChange={(e) => setJump(e.currentTarget.value)} />
+              {jumpIdx >= 0 && (
+                <Link className="btn btn-accent" style={{ animation: 'pop-in var(--dur) var(--ease-spring) both' }}
+                  to={`/read/${mangafile}/${jumpIdx + 1}/1`}>Go</Link>
+              )}
+            </span>
           </div>
-          <div className="flex flex-wrap pt-2">
-            {chapters.map((c) => (
-              <Link key={c.name} className="bg-panelBackgroundColour rounded-lg mr-2 mt-2 p-2 w-32 min-h-11 inline-flex items-center"
-                to={`/read/${mangafile}/${c.index + 1}/1`}>Chapter {c.label}</Link>
-            ))}
+
+          <div className="grid grid-cols-2 gap-3 pt-4 sm:grid-cols-3 lg:grid-cols-4" key={desc ? 'desc' : 'asc'}>
+            {chapters.map((c, i) => {
+              const read = !!progress && c.index < progress.chapter;
+              const current = !!progress && c.index === progress.chapter;
+              return (
+                <Reveal key={c.name} delay={Math.min(i, 29) * 18}>
+                  <Link to={`/read/${mangafile}/${c.index + 1}/1`}
+                    aria-current={current ? 'true' : undefined}
+                    className="group flex min-h-14 items-center gap-3 rounded-card bg-panelBackgroundColour px-4 py-2"
+                    style={{
+                      border: `1px solid ${current ? 'var(--accent)' : 'var(--hairline)'}`,
+                      boxShadow: current ? 'var(--shadow-accent)' : 'var(--shadow-sm)',
+                      opacity: read ? 0.62 : 1,
+                      transition: 'transform var(--dur-fast) var(--ease-spring), box-shadow var(--dur) var(--ease-out), opacity var(--dur) var(--ease-out)',
+                    }}
+                    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px) translateX(2px)'; e.currentTarget.style.opacity = '1'; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.transform = ''; e.currentTarget.style.opacity = read ? '0.62' : '1'; }}>
+                    <span aria-hidden="true" className="flex h-8 w-8 flex-none items-center justify-center rounded-full text-sm font-extrabold"
+                      style={current
+                        ? { background: 'var(--accent)', color: 'var(--accent-ink)' }
+                        : { background: 'color-mix(in srgb, var(--primaryColour) 10%, transparent)' }}>
+                      {read ? '✓' : c.label}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold">Chapter {c.label}</span>
+                      <span className="block text-xs font-semibold" style={{ color: current ? 'var(--accent-strong)' : undefined, opacity: current ? 1 : 0.65 }}>
+                        {current ? `Reading · page ${progress.page + 1}` : read ? 'Read' : 'Unread'}
+                      </span>
+                    </span>
+                    <span aria-hidden="true" className="ml-auto opacity-0 transition-all duration-200 group-hover:translate-x-1 group-hover:opacity-70">→</span>
+                  </Link>
+                </Reveal>
+              );
+            })}
           </div>
+          {total === 0 && <p className="regular py-10 text-center">No chapters yet.</p>}
         </>
       )}
     </div>

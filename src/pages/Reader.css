@@ -1,3 +1,72 @@
-.mangaimage-container { @apply flex flex-col items-center; }
+.mangaimage-container {
+  @apply flex flex-col items-center;
+  gap: 0.75rem;
+  padding: 0.75rem 0 max(6rem, env(safe-area-inset-bottom));
+  animation: fade-in var(--dur-slow) var(--ease-out) both;
+  -webkit-tap-highlight-color: transparent;
+}
 .FitHeight { height: 100dvh; }
 .FitWidth { width: 100%; max-width: 100%; }
+.page-wrap {
+  position: relative;
+  border-radius: 6px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--primaryColour) 8%, var(--panelBackgroundColour));
+  box-shadow: var(--shadow-md);
+}
+.page-img {
+  opacity: 0;
+  transform: scale(0.997);
+  transition: opacity 380ms var(--ease-out), transform 380ms var(--ease-out);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.page-img.is-loaded { opacity: 1; transform: scale(1); }
+@keyframes page-in-next { from { opacity: 0; transform: translateX(36px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes page-in-prev { from { opacity: 0; transform: translateX(-36px); } to { opacity: 1; transform: translateX(0); } }
+.page-num {
+  position: absolute; right: 0.6rem; bottom: 0.6rem;
+  padding: 0.15rem 0.55rem; border-radius: 999px;
+  background: rgb(0 0 0 / 0.55); color: #fff;
+  font-size: 0.72rem; font-weight: 700; font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+.tap-flash {
+  position: fixed; top: 0; bottom: 0; width: 34vw; z-index: 25;
+  pointer-events: none;
+  animation: tap-flash 320ms var(--ease-out) both;
+}
+.reader-progress {
+  position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 40;
+  background: color-mix(in srgb, var(--primaryColour) 14%, transparent);
+}
+.reader-progress > div {
+  height: 100%;
+  background: linear-gradient(90deg, #fbbf24, var(--accent-strong));
+  border-radius: 0 999px 999px 0;
+  transition: width 360ms var(--ease-out);
+}
+.reader-bar {
+  position: fixed; left: 50%; z-index: 40;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  display: flex; align-items: center; gap: 0.35rem;
+  padding: 0.4rem 0.6rem; border-radius: 999px;
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-lg);
+  opacity: 0; pointer-events: none;
+  transform: translate(-50%, 16px) scale(0.97);
+  transition: opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-spring);
+}
+.reader-bar.is-visible { opacity: 1; pointer-events: auto; transform: translate(-50%, 0) scale(1); }
+.end-card {
+  margin: 2.5rem 1rem 1rem;
+  max-width: 36rem; width: calc(100% - 2rem);
+  text-align: center;
+  padding: 2rem 1.5rem;
+  border-radius: var(--radius-lg);
+  background: var(--panelBackgroundColour);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-md);
+  animation: pop-in var(--dur-slow) var(--ease-spring) both;
+}

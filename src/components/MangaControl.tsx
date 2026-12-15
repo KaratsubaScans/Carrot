@@ -28,14 +28,14 @@ export default function MangaControl(props: Props) {
   const effectiveSizing = isManga ? readerSettings.imageSizing : ImageSizing.original;
   return (
     <div className="menuWrapper no-scrollbar pr-12">
-      <div className={readerSettings.menuOpen ? 'menu' : 'menu menu-closed'} aria-hidden={!readerSettings.menuOpen}>
-        <div className="absolute right-0 flex justify-center items-center vertical-center mr-2 h-20 visible">
-          <button type="button" aria-label={readerSettings.menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={readerSettings.menuOpen}
-            onClick={() => updateReaderSettings({ menuOpen: !readerSettings.menuOpen })}
-            className="bg-panelBackgroundColour p-2 shadow-lg rounded icon-btn visible">
-            {readerSettings.menuOpen ? <LeftArrowIcon /> : <RightArrowIcon />}
-          </button>
-        </div>
+      <div className="menu-toggle-wrap" style={{ transform: readerSettings.menuOpen ? 'translateX(min(20rem, 85vw))' : 'translateX(0)' }}>
+        <button type="button" aria-label={readerSettings.menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={readerSettings.menuOpen}
+          onClick={() => updateReaderSettings({ menuOpen: !readerSettings.menuOpen })}
+          className="menu-toggle p-2 rounded-full icon-btn">
+          {readerSettings.menuOpen ? <LeftArrowIcon /> : <RightArrowIcon />}
+        </button>
+      </div>
+      <div className={`menu glass ${readerSettings.menuOpen ? '' : 'menu-closed'}`} aria-hidden={!readerSettings.menuOpen}>
         <div>
           <TitleIcon className="float-left mr-2" />
           <div className="heading"><Link to={`/manga/${props.mangafile}`}>{props.mangaName}</Link></div>
@@ -86,13 +86,13 @@ export default function MangaControl(props: Props) {
           </select>
         </div>
         <div>
-          <button type="button" onClick={() => setIsOpenHotKeys(true)} className="bg-backgroundColour text-secondaryColour rounded py-2 px-4 min-h-11 hover:bg-primaryColour hover:text-panelBackgroundColour">HotKeys</button>
+          <button type="button" onClick={() => setIsOpenHotKeys(true)} className="btn">HotKeys</button>
           <Modal title="HotKeys" isOpen={isOpenHotKeys} setIsOpen={setIsOpenHotKeys} buttonMsg="Close">
             <HotKeys settings={keyBindings} setSettings={setKeyBindings} />
           </Modal>
         </div>
-        <div className="regular">
-          <input type="checkbox" id="autoLoadChapter" checked={readerSettings.autoLoadChapter}
+        <div className="regular flex items-center">
+          <input type="checkbox" className="switch" id="autoLoadChapter" checked={readerSettings.autoLoadChapter}
             onChange={() => updateReaderSettings({ autoLoadChapter: !readerSettings.autoLoadChapter })} />
           <label htmlFor="autoLoadChapter" className="px-2">Autoload next/previous chapters</label>
         </div>

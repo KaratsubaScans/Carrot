@@ -1,12 +1,17 @@
 import { Link } from 'react-router-dom';
+import Logo from 'assets/logo/logo.svg';
 export default function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div className="p-6 pt-28 bg-backgroundColour text-secondaryColour" role="alert">
-      <h1 className="heading">Something went wrong</h1>
-      <p className="regular py-2">{message}</p>
-      <div className="flex gap-3 pt-2">
-        {onRetry && <button type="button" onClick={onRetry} className="min-h-11 px-4 rounded bg-panelBackgroundColour">Retry</button>}
-        <Link to="/" className="min-h-11 px-4 rounded bg-panelBackgroundColour inline-flex items-center">Return home</Link>
+    <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 pt-32 pb-16 text-secondaryColour" role="alert">
+      <div className="mx-auto max-w-md rounded-cardlg bg-panelBackgroundColour p-8 text-center"
+        style={{ boxShadow: 'var(--shadow-lg)', border: '1px solid var(--hairline)', animation: 'pop-in var(--dur-slow) var(--ease-spring) both' }}>
+        <img src={Logo} alt="" width={64} height={64} className="mx-auto opacity-70" style={{ animation: 'float-slow 5s ease-in-out infinite' }} />
+        <h1 className="heading pt-4">Something went wrong</h1>
+        <p className="regular py-2 opacity-80">{message}</p>
+        <div className="flex flex-wrap justify-center gap-3 pt-3">
+          {onRetry && <button type="button" onClick={onRetry} className="btn btn-accent">Retry</button>}
+          <Link to="/" className="btn">Return home</Link>
+        </div>
       </div>
     </div>
   );

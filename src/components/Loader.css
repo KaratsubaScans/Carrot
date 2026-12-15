@@ -1,2 +1,2 @@
-.loader { @apply p-4 my-5 w-full h-full object-contain flex items-center justify-center; }
+.loader { @apply w-full h-full; }
 .loader-read { width: 70vw; height: 70dvh; }

@@ -1,4 +1,20 @@
 .nav {
-  @apply bg-panelBackgroundColour shadow p-1 flex flex-row justify-center content-center items-center;
-  @apply fixed top-0 left-0 w-full h-20 z-20 overflow-x-auto overflow-y-hidden;
+  @apply fixed top-0 left-0 w-full z-30;
+  border-bottom: 1px solid var(--hairline);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow var(--dur) var(--ease-out);
 }
+.nav-inner {
+  @apply mx-auto w-full max-w-6xl px-4 sm:px-6 flex items-center gap-3;
+  height: 4.5rem;
+  transition: height var(--dur) var(--ease-out);
+  padding-top: env(safe-area-inset-top);
+}
+.nav.is-scrolled { box-shadow: var(--shadow-md); }
+.nav.is-scrolled .nav-inner { height: 3.5rem; }
+.brand-logo { transition: transform var(--dur) var(--ease-spring); }
+.brand:hover .brand-logo { animation: wiggle 500ms var(--ease-out); }
+.brand-word { transition: letter-spacing var(--dur) var(--ease-out), color var(--dur) var(--ease-out); }
+.brand:hover .brand-word { letter-spacing: 0.01em; }
+.footer-link { transition: color var(--dur) var(--ease-out), transform var(--dur-fast) var(--ease-spring); }
+.footer-link:hover { color: var(--accent-strong); }

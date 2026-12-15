@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { InView } from 'react-intersection-observer';
@@ -26,6 +27,17 @@ export default function Reader() {
   const [keyBindings, setKeyBindingsState] = useState<KeyBindings>(loadKeyBindings);
   const [page, setPage] = useState(0);
   const [failedPages, setFailedPages] = useState<Set<number>>(new Set());
+  const [loadedPages, setLoadedPages] = useState<Set<number>>(new Set());
+  const [flash, setFlash] = useState<{ side: 'left' | 'right'; key: number } | null>(null);
+  const [barVisible, setBarVisible] = useState(true);
+  const [dir, setDir] = useState<1 | -1>(1);
+  const barTimer = useRef<number | undefined>(undefined);
+  const pokeBar = useCallback(() => {
+    setBarVisible(true);
+    window.clearTimeout(barTimer.current);
+    barTimer.current = window.setTimeout(() => setBarVisible(false), 2800);
+  }, []);
+  useEffect(() => { pokeBar(); return () => window.clearTimeout(barTimer.current); }, [pokeBar]);
   const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
   const positioned = useRef(false);
   const touchX = useRef<number | null>(null);
@@ -42,6 +54,7 @@ export default function Reader() {
     positioned.current = false;
     setLoad({ status: 'loading' });
     setFailedPages(new Set());
+    setLoadedPages(new Set());
     (async () => {
       try {
         const [metadata, chapters] = await Promise.all([getMetadata(mangafile, ctrl.signal), getChapters(mangafile, ctrl.signal)]);
@@ -105,6 +118,7 @@ export default function Reader() {
 
   const scrollByPage = (dir: 1 | -1) => window.scrollBy({ top: dir * window.innerHeight * 0.8, behavior: 'smooth' });
   const nextPage = useCallback((clicked = false) => {
+    setDir(1);
     if (!ready || ready.pages.length === 0) return;
     if (page + 1 < ready.pages.length) {
       if (mode === ReaderMode.longStrip && clicked) scrollByPage(1);
@@ -112,6 +126,7 @@ export default function Reader() {
     } else if (settings.autoLoadChapter) nextChapter();
   }, [ready, page, mode, settings.autoLoadChapter, updatePage, nextChapter]);
   const previousPage = useCallback((clicked = false) => {
+    setDir(-1);
     if (!ready || ready.pages.length === 0) return;
     if (page > 0) {
       if (mode === ReaderMode.longStrip && clicked) scrollByPage(-1);
@@ -173,16 +188,27 @@ export default function Reader() {
         nextPage={() => nextPage()} previousPage={() => previousPage()}
         updatePage={(n) => updatePage(n)}
       />
-      <div className="mangaimage-container" aria-busy={load.status === 'loading'}
-        onMouseDown={(e) => { if (e.button === 0) (e.clientX < window.innerWidth / 2 ? previousPage(true) : nextPage(true)); }}
-        onTouchStart={(e) => { touchX.current = e.touches[0].clientX; }}
+      <div className="mangaimage-container" aria-busy={load.status === 'loading'} key={chapterIndex}
+        onMouseMove={pokeBar}
+        onMouseDown={(e) => {
+          if (e.button !== 0) return;
+          const left = e.clientX < window.innerWidth / 2;
+          setFlash({ side: left ? 'left' : 'right', key: Date.now() });
+          if (left) previousPage(true); else nextPage(true);
+        }}
+        onTouchStart={(e) => { touchX.current = e.touches[0].clientX; pokeBar(); }}
         onTouchEnd={(e) => {
           if (touchX.current === null) return;
           const dx = e.changedTouches[0].clientX - touchX.current;
           touchX.current = null;
           if (Math.abs(dx) > 60) (dx < 0 ? nextPage() : previousPage());
         }}>
-        {load.status === 'loading' && <p className="regular p-6" role="status">Loading chapter…</p>}
+        {load.status === 'loading' && (
+          <div className="flex w-full flex-col items-center gap-4 p-6" role="status" aria-label="Loading chapter">
+            <div className="skeleton aspect-[2/3] w-[min(92vw,34rem)]" />
+            <p className="subtitle">Loading chapter…</p>
+          </div>
+        )}
         {ready && pages.length === 0 && <p className="regular p-6">This chapter has no pages.</p>}
         {ready && pages.map((p, ind) => {
           const hidden = mode === ReaderMode.singlePage && ind !== page;
@@ -196,7 +222,9 @@ export default function Reader() {
                   navigate(`/read/${mangafile}/${chapterIndex + 1}/${ind + 1}`, { replace: true });
                 }
               }}
-              className={sizingClass}>
+              className={`page-wrap ${sizingClass}`}
+              style={mode === ReaderMode.longStrip && !loadedPages.has(ind) && !failedPages.has(ind)
+                ? { minHeight: '70dvh', width: 'min(100%, 56rem)' } : undefined}>
               {failedPages.has(ind) ? (
                 <div className="p-6 text-center">
                   <p className="regular">Page {ind + 1} failed to load.</p>
@@ -204,17 +232,62 @@ export default function Reader() {
                     onClick={(e) => { e.stopPropagation(); setFailedPages((s) => { const n = new Set(s); n.delete(ind); return n; }); }}>Retry page</button>
                 </div>
               ) : (
-                <img src={pageImageUrl(mangafile, chapters[chapterIndex].name, p.name)}
-                  alt={`Page ${ind + 1}`}
-                  loading={ind <= page + 1 ? 'eager' : 'lazy'} decoding="async"
-                  fetchPriority={ind === page ? 'high' : 'auto'}
-                  className="w-full h-full object-contain"
-                  onError={() => setFailedPages((s) => new Set(s).add(ind))} />
+                <>
+                  <img key={`${chapterIndex}-${ind}`} src={pageImageUrl(mangafile, chapters[chapterIndex].name, p.name)}
+                    alt={`Page ${ind + 1}`}
+                    loading={ind <= page + 1 ? 'eager' : 'lazy'} decoding="async"
+                    fetchPriority={ind === page ? 'high' : 'auto'}
+                    className={`page-img w-full h-full object-contain ${loadedPages.has(ind) ? 'is-loaded' : ''}`}
+                    style={mode === ReaderMode.singlePage ? { animation: `${dir === 1 ? 'page-in-next' : 'page-in-prev'} var(--dur) var(--ease-out) both` } : undefined}
+                    onLoad={() => setLoadedPages((s) => new Set(s).add(ind))}
+                    onError={() => setFailedPages((s) => new Set(s).add(ind))} />
+                  {mode === ReaderMode.longStrip && (
+                    <span aria-hidden="true" className="page-num">{ind + 1} / {pages.length}</span>
+                  )}
+                </>
               )}
             </InView>
           );
         })}
+        {ready && pages.length > 0 && mode === ReaderMode.longStrip && (
+          <div className="end-card" onMouseDown={(e) => e.stopPropagation()}>
+            <p className="eyebrow">End of chapter {chapters[chapterIndex]?.label}</p>
+            <p className="title pt-1">{metadata?.title}</p>
+            <div className="flex flex-wrap justify-center gap-3 pt-4">
+              {chapterIndex > 0 && <button type="button" className="btn" onClick={() => void previousChapter()}>← Previous chapter</button>}
+              <Link className="btn" to={`/manga/${mangafile}`}>All chapters</Link>
+              {chapterIndex + 1 < chapters.length
+                ? <button type="button" className="btn btn-accent" onClick={nextChapter}>Next chapter →</button>
+                : <span className="chip">You are all caught up</span>}
+            </div>
+          </div>
+        )}
       </div>
+      {flash && (
+        <div key={flash.key} aria-hidden="true" className="tap-flash"
+          style={{ [flash.side]: 0, background: `linear-gradient(to ${flash.side === 'left' ? 'right' : 'left'}, color-mix(in srgb, var(--accent) 55%, transparent), transparent)` } as React.CSSProperties} />
+      )}
+      {ready && pages.length > 0 && (
+        <>
+          <div className="reader-progress" role="progressbar" aria-valuenow={page + 1} aria-valuemin={1}
+            aria-valuemax={pages.length} aria-label={`Page ${page + 1} of ${pages.length}`}>
+            <div style={{ width: `${((page + 1) / pages.length) * 100}%` }} />
+          </div>
+          <div className={`reader-bar glass ${barVisible ? 'is-visible' : ''}`}
+            onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
+            <button type="button" className="icon-btn" aria-label="Previous page" onClick={() => previousPage()}>‹</button>
+            <span className="min-w-24 text-center font-bold tabular-nums" aria-live="polite">
+              {page + 1} <span className="opacity-60">/ {pages.length}</span>
+            </span>
+            <button type="button" className="icon-btn" aria-label="Next page" onClick={() => nextPage()}>›</button>
+            <span className="hidden sm:block h-6 w-px" style={{ background: 'var(--hairline)' }} aria-hidden="true" />
+            <span className="hidden sm:block subtitle">Ch. {chapters[chapterIndex]?.label}</span>
+            {chapterIndex + 1 < chapters.length && (
+              <button type="button" className="btn btn-accent" onClick={nextChapter}>Next ch. →</button>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

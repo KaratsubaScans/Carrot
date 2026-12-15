@@ -2,27 +2,204 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ---------- Design tokens ---------- */
 :root {
   --primaryColour: #374151;
   --secondaryColour: #374151;
   --backgroundColour: #fff;
   --panelBackgroundColour: #F3F4F6;
+  /* Brand accent: carrot orange from the logo (matches theme-color).
+     Fixed across themes so affordances stay recognisable; ink on it is near-black. */
+  --accent: #f59e0b;
+  --accent-strong: #d97706;
+  --accent-ink: #1c1005;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 140ms;
+  --dur: 240ms;
+  --dur-slow: 420ms;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.06);
+  --shadow-md: 0 4px 12px rgb(0 0 0 / 0.12), 0 2px 4px rgb(0 0 0 / 0.08);
+  --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.18), 0 4px 8px rgb(0 0 0 / 0.10);
+  --shadow-accent: 0 8px 24px rgb(245 158 11 / 0.35);
+  --radius: 14px;
+  --radius-lg: 20px;
+  --hairline: color-mix(in srgb, var(--primaryColour) 16%, transparent);
+  --glass: color-mix(in srgb, var(--panelBackgroundColour) 72%, transparent);
 }
+
+html { scroll-behavior: smooth; }
 body {
   margin: 0;
   font-family: -apple-system, system-ui, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   @apply text-primaryColour bg-backgroundColour min-h-dvh;
+  background-image:
+    radial-gradient(60rem 30rem at 85% -10%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 60%),
+    radial-gradient(50rem 26rem at -10% 0%, color-mix(in srgb, var(--panelBackgroundColour) 65%, transparent), transparent 60%),
+    radial-gradient(color-mix(in srgb, var(--primaryColour) 7%, transparent) 1px, transparent 1px);
+  background-size: auto, auto, 22px 22px;
+  background-attachment: fixed;
+  transition: background-color var(--dur-slow) var(--ease-out), color var(--dur-slow) var(--ease-out);
 }
-:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+::selection { background: var(--accent); color: var(--accent-ink); }
+
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--primaryColour) 35%, transparent) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--primaryColour) 30%, transparent);
+  border-radius: 8px; border: 2px solid transparent; background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--primaryColour) 50%, transparent); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-.heading { @apply text-xl font-bold; }
-.title { @apply text-lg font-semibold; }
+
+:focus-visible {
+  outline: 3px solid var(--accent-strong);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ---------- Typography ---------- */
+.heading { @apply text-xl font-bold; letter-spacing: -0.02em; line-height: 1.15; }
+.title { @apply text-lg font-semibold; letter-spacing: -0.01em; }
 .header { @apply text-lg font-semibold; }
-.regular { @apply text-base font-normal; }
+.regular { @apply text-base font-normal; line-height: 1.55; }
 .subtitle { @apply text-sm font-light; }
+.eyebrow { @apply text-xs font-bold uppercase; letter-spacing: 0.14em; color: var(--accent-strong); }
+.clamp-2 {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* ---------- Keyframes ---------- */
+@keyframes rise-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.94) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes sheen { from { transform: translateX(-130%) skewX(-18deg); } to { transform: translateX(230%) skewX(-18deg); } }
+@keyframes tap-flash { from { opacity: 0.30; } to { opacity: 0; } }
+@keyframes float-slow { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-7px) rotate(2deg); } }
+@keyframes wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-7deg) scale(1.08); } 75% { transform: rotate(7deg) scale(1.08); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px) scale(0.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes barber { from { background-position: 0 0; } to { background-position: 28px 0; } }
+
+.card-sheen { transform: translateX(-130%) skewX(-18deg); }
+.group:hover .card-sheen { animation: sheen 800ms var(--ease-out); }
+.page-enter { animation: rise-in var(--dur-slow) var(--ease-out) both; }
+.reveal {
+  opacity: 0; transform: translateY(20px);
+  transition: opacity 560ms var(--ease-out), transform 560ms var(--ease-out);
+  transition-delay: var(--d, 0ms);
+}
+.reveal.is-in { opacity: 1; transform: translateY(0); }
+
+/* ---------- Shared components ---------- */
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-xl font-semibold;
+    background: var(--panelBackgroundColour);
+    color: var(--primaryColour);
+    border: 1px solid var(--hairline);
+    box-shadow: var(--shadow-sm);
+    transition: transform var(--dur-fast) var(--ease-spring), box-shadow var(--dur) var(--ease-out),
+      background-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  .btn:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+  .btn:active { transform: translateY(0) scale(0.96); box-shadow: var(--shadow-sm); }
+  .btn:disabled { opacity: 0.45; pointer-events: none; }
+  .btn-accent {
+    background: linear-gradient(135deg, #fbbf24, var(--accent) 55%, var(--accent-strong));
+    color: var(--accent-ink);
+    border-color: transparent;
+  }
+  .btn-accent:hover { box-shadow: var(--shadow-accent); }
+
+  .icon-btn {
+    @apply min-w-11 min-h-11 inline-flex items-center justify-center rounded-xl;
+    transition: transform var(--dur-fast) var(--ease-spring), background-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  .icon-btn:hover { background: color-mix(in srgb, var(--primaryColour) 10%, transparent); transform: translateY(-1px); }
+  .icon-btn:active { transform: scale(0.9); }
+  .icon-btn:disabled { opacity: 0.35; pointer-events: none; }
+  .icon-btn svg { transition: transform var(--dur) var(--ease-spring); }
+  .icon-btn:hover svg { transform: scale(1.12); }
+
+  .link-underline {
+    background-image: linear-gradient(var(--accent), var(--accent));
+    background-size: 0% 2px; background-repeat: no-repeat; background-position: 0 100%;
+    transition: background-size var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+  }
+  .link-underline:hover, .link-underline:focus-visible { background-size: 100% 2px; }
+  .link-underline.is-active { background-size: 100% 2px; color: var(--accent-strong); }
+
+  .glass {
+    background: var(--panelBackgroundColour);
+    background: var(--glass);
+    backdrop-filter: blur(14px) saturate(1.4);
+    -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  }
+
+  .skeleton {
+    border-radius: var(--radius);
+    background: linear-gradient(100deg,
+      color-mix(in srgb, var(--primaryColour) 10%, var(--panelBackgroundColour)) 40%,
+      color-mix(in srgb, var(--primaryColour) 22%, var(--panelBackgroundColour)) 50%,
+      color-mix(in srgb, var(--primaryColour) 10%, var(--panelBackgroundColour)) 60%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s linear infinite;
+  }
+
+  .dropdown {
+    @apply p-2 min-h-11 text-primaryColour rounded-xl;
+    background: var(--backgroundColour);
+    border: 1px solid var(--hairline);
+    transition: border-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
+  }
+  .dropdown:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+  .dropdown:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+
+  input[type='checkbox'].switch {
+    appearance: none; width: 48px; height: 28px; flex: none;
+    border-radius: 999px; position: relative; cursor: pointer;
+    background: color-mix(in srgb, var(--primaryColour) 25%, transparent);
+    transition: background-color var(--dur) var(--ease-out);
+  }
+  input[type='checkbox'].switch::after {
+    content: ''; position: absolute; top: 3px; left: 3px;
+    width: 22px; height: 22px; border-radius: 50%;
+    background: #fff; box-shadow: var(--shadow-sm);
+    transition: transform var(--dur) var(--ease-spring);
+  }
+  input[type='checkbox'].switch:checked { background: var(--accent); }
+  input[type='checkbox'].switch:checked::after { transform: translateX(20px); }
+  input[type='checkbox'].switch:active::after { transform: scale(0.88); }
+  input[type='checkbox'].switch:checked:active::after { transform: translateX(20px) scale(0.88); }
+
+  .chip {
+    @apply inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold;
+    background: color-mix(in srgb, var(--accent) 18%, var(--panelBackgroundColour));
+    color: var(--primaryColour);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+}
+
+/* ---------- Reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+  html { scroll-behavior: auto; }
+  .reveal { opacity: 1; transform: none; }
+  .skeleton { animation: none; }
 }

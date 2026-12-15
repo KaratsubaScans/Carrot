@@ -1,15 +1,44 @@
 .menu {
   @apply w-80 max-w-[85vw];
-  @apply bg-panelBackgroundColour shadow-lg;
-  @apply flex flex-col p-6 gap-y-6 transition-all duration-300;
-  @apply min-h-full;
+  @apply flex flex-col p-6 gap-y-6 min-h-full;
+  border-right: 1px solid var(--hairline);
+  box-shadow: var(--shadow-lg);
+  transform: translateX(0);
+  transition: transform 380ms var(--ease-out), visibility 0s;
+  padding-top: max(1.5rem, env(safe-area-inset-top));
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
 }
 .menu-closed {
-  @apply -ml-80 overflow-y-hidden invisible;
+  transform: translateX(-105%);
+  visibility: hidden;
+  transition: transform 320ms var(--ease-out), visibility 0s 320ms;
 }
+/* Stagger controls in when the menu opens */
+.menu > * { opacity: 0; transform: translateX(-14px); transition: opacity 320ms var(--ease-out), transform 320ms var(--ease-out); }
+.menu:not(.menu-closed) > * { opacity: 1; transform: translateX(0); }
+.menu:not(.menu-closed) > *:nth-child(2) { transition-delay: 40ms; }
+.menu:not(.menu-closed) > *:nth-child(3) { transition-delay: 80ms; }
+.menu:not(.menu-closed) > *:nth-child(4) { transition-delay: 120ms; }
+.menu:not(.menu-closed) > *:nth-child(5) { transition-delay: 160ms; }
+.menu:not(.menu-closed) > *:nth-child(6) { transition-delay: 200ms; }
+.menu:not(.menu-closed) > *:nth-child(7) { transition-delay: 240ms; }
+.menu:not(.menu-closed) > *:nth-child(8) { transition-delay: 280ms; }
+.menu:not(.menu-closed) > *:nth-child(9) { transition-delay: 320ms; }
 .vertical-center { top: 50%; transform: translateY(-50%); }
-.dropdown { @apply p-2 min-h-11 text-primaryColour bg-panelBackgroundColour border rounded-md border-primaryColour; }
-.menuWrapper { @apply fixed inset-y-0 left-0 z-20 overflow-y-auto overflow-x-hidden; }
+.menuWrapper { @apply fixed inset-y-0 left-0 z-30 overflow-y-auto overflow-x-hidden; }
 .control-title { @apply flex flex-row gap-x-2 content-center items-center; }
 .control { @apply flex flex-col gap-y-2; }
-.icon-btn { @apply min-w-11 min-h-11 inline-flex items-center justify-center rounded; }
+.menu-toggle {
+  background: var(--glass);
+  backdrop-filter: blur(12px) saturate(1.4);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-lg);
+}
+
+.menu-toggle-wrap {
+  position: fixed; left: 0.5rem; top: 50%; z-index: 35;
+  transform: translateY(-50%);
+  transition: transform 380ms var(--ease-out);
+  margin-top: -22px;
+}

@@ -17,10 +17,10 @@ export default function Share() {
   };
   return (
     <div className="flex items-center gap-2">
-      <button type="button" aria-label="Copy link to this page" className="min-w-11 min-h-11" onClick={handleOnClick}>
+      <button type="button" aria-label="Copy link to this page" className="icon-btn" onClick={handleOnClick}>
         {state === 'copied' ? <CopyLinkSuccessIcon /> : <CopyLinkIcon />}
       </button>
-      <span role="status" className="text-sm">{state === 'copied' ? 'Link copied' : state === 'failed' ? 'Copy failed — copy the URL from the address bar' : ''}</span>
+      <span role="status" className="text-sm font-semibold" key={state} style={state !== 'idle' ? { animation: 'toast-in var(--dur) var(--ease-spring) both' } : undefined}>{state === 'copied' ? 'Link copied' : state === 'failed' ? 'Copy failed — copy the URL from the address bar' : ''}</span>
     </div>
   );
 }
