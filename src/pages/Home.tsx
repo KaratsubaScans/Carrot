@@ -217,7 +217,8 @@ export default function Home() {
                             className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out2 group-hover:scale-105 group-active:scale-[1.02]"
                             onError={(e) => { if (e.currentTarget.src !== window.location.origin + PLACEHOLDER_IMG) e.currentTarget.src = PLACEHOLDER_IMG; }} />
                           <span aria-hidden="true" className="card-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent" />
-                          <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-black/95 via-black/70 via-45% to-transparent" />
+                          <span aria-hidden="true" className="absolute inset-0"
+                            style={{ background: 'linear-gradient(to top, rgb(0 0 0 / 0.96) 0%, rgb(0 0 0 / 0.88) 45%, rgb(0 0 0 / 0.45) 70%, transparent 100%)' }} />
                           {item.latest && (
                             <span className="chip absolute right-2 top-2" style={{ background: 'rgb(0 0 0 / 0.55)', color: '#fff', borderColor: 'transparent', backdropFilter: 'blur(6px)' }}>
                               Latest ch. {item.latest}

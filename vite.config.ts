@@ -31,6 +31,12 @@ export default defineConfig({
       const entryAssets = [...new Set(
         [...indexHtml.matchAll(/(?:src|href)="(\/assets\/[^"]+\.(?:js|css))"/g)].map((m) => m[1]),
       )].sort();
+      // Every other hashed asset (lazy route chunks + their CSS):
+      // precached best-effort so core routes work offline.
+      const lazyAssets = listFiles(path.join(dist, 'assets'))
+        .map((rel) => `/assets/${rel.split(path.sep).join('/')}`)
+        .filter((u) => !entryAssets.includes(u))
+        .sort();
       const hash = createHash('sha256');
       hash.update(indexHtml);
       for (const rel of listFiles(dist)) {
@@ -41,7 +47,8 @@ export default defineConfig({
       const version = hash.digest('hex').slice(0, 16);
       writeFileSync(sw, readFileSync(sw, 'utf8')
         .split('__BUILD_VERSION__').join(version)
-        .split('__PRECACHE_ASSETS__').join(JSON.stringify(entryAssets)));
+        .split('__PRECACHE_ASSETS__').join(JSON.stringify(entryAssets))
+        .split('__LAZY_ASSETS__').join(JSON.stringify(lazyAssets)));
     },
   }],
   resolve: { alias: {

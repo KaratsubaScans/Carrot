@@ -36,7 +36,11 @@
   --glass: var(--panelBackgroundColour); /* solid: translucent glass cannot reach AA over arbitrary black/white content in every theme */
 }
 
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; scroll-padding-top: calc(4.5rem + env(safe-area-inset-top)); }
+/* Pages with the fixed header (+ sticky chapter toolbar on Manga):
+ * anchor/scrollIntoView targets clear both. Reader has no .nav, so
+ * page scrollIntoView stays flush to the top. */
+html:has(header.nav) { scroll-padding-top: calc(7.75rem + env(safe-area-inset-top)); }
 html, body { overflow-x: clip; }
 img { max-width: 100%; }
 body {
@@ -76,6 +80,15 @@ body {
   outline-offset: 2px;
   box-shadow: 0 0 0 7px #fff;
   border-radius: 6px;
+}
+/* Controls carrying their own box-shadow (buttons, chapter links with
+ * inline shadow, Continue pill, menu toggle) must layer the halo over
+ * it instead of losing it — !important beats the inline styles. */
+.btn:focus-visible, .chapter-link:focus-visible, .menu-toggle:focus-visible {
+  box-shadow: 0 0 0 7px #fff, var(--shadow-lg) !important;
+}
+.btn-accent:focus-visible {
+  box-shadow: 0 0 0 7px #fff, var(--shadow-accent) !important;
 }
 .skip-link {
   position: fixed; left: 1rem; top: -4rem; z-index: 100;

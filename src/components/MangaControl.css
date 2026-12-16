@@ -56,3 +56,6 @@
   margin-top: -22px;
   pointer-events: none;
 }
+
+/* Two-tone focus halo layered over the toggle's drop shadow. */
+.menu-toggle:focus-visible { box-shadow: 0 0 0 7px #fff, var(--shadow-lg); }

@@ -8,6 +8,8 @@ import App from './App';
  * so every route has exactly one canonical/description/OG set, and
  * Reader/NotFound don't inherit the home canonical. */
 document.querySelectorAll('[data-static-seo]').forEach((el) => el.remove());
+// Prerendered ComicSeries JSON-LD: Helmet emits the live copy on Manga.
+document.getElementById('ld-comicseries')?.remove();
 
 createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode><App /></React.StrictMode>,

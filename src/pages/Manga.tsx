@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { Metadata, Chapter } from 'types/reader.types';
@@ -20,8 +20,22 @@ export default function Manga() {
   const [jump, setJump] = useState('');
   const [showFullDesc, setShowFullDesc] = useState(false);
   const [jumpError, setJumpError] = useState('');
+  const [descClamped, setDescClamped] = useState(false);
+  const descRef = useRef<HTMLParagraphElement>(null);
   const navigate = useNavigate();
   const progressMap = useProgress();
+  // Expand control whenever the synopsis is actually clamped
+  // (measured overflow, re-checked on resize), not by char count.
+  useLayoutEffect(() => {
+    const el = descRef.current;
+    if (!el || showFullDesc) return;
+    const measure = () => setDescClamped(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [state, showFullDesc]);
+  useEffect(() => { setShowFullDesc(false); }, [mangafile]);
   // Remove prerendered JSON-LD once mounted; Helmet emits the live copy.
   useEffect(() => { document.getElementById('ld-comicseries')?.remove(); }, []);
   useEffect(() => {
@@ -74,6 +88,8 @@ export default function Manga() {
   );
   const rawProgress = progressMap[mangafile];
   const cover = state.status === 'ready' ? (state.metadata.cover_image || PLACEHOLDER_IMG) : PLACEHOLDER_IMG;
+  // og:image / JSON-LD image must be absolute; placeholder is root-relative.
+  const coverAbsolute = cover.startsWith('/') ? `https://karatsubascans.com${cover}` : cover;
   const total = state.status === 'ready' ? state.chapters.length : 0;
   // Clamp saved progress to the chapters that exist now.
   const progress = state.status === 'ready'
@@ -92,7 +108,7 @@ export default function Manga() {
           <meta property="og:type" content="book" />
           <meta property="og:title" content={`Read ${state.metadata.title} online | KaratsubaScans`} />
           <meta property="og:url" content={`https://karatsubascans.com/manga/${mangafile}/`} />
-          <meta property="og:image" content={cover} />
+          <meta property="og:image" content={coverAbsolute} />
           <meta property="og:image:alt" content={`${state.metadata.title} cover`} />
           <meta property="og:site_name" content="KaratsubaScans" />
           <meta property="og:locale" content="en_US" />
@@ -101,11 +117,11 @@ export default function Manga() {
           <meta name="twitter:description" content={(state.metadata.description || `Read ${state.metadata.title} chapters online free at KaratsubaScans.`).replace(/\s+/g, ' ').slice(0, 155)} />
           <meta name="twitter:image:alt" content={`${state.metadata.title} cover`} />
           <meta name="twitter:title" content={`Read ${state.metadata.title} online | KaratsubaScans`} />
-          <meta name="twitter:image" content={cover} />
+          <meta name="twitter:image" content={coverAbsolute} />
           <script type="application/ld+json">{JSON.stringify({
             '@context': 'https://schema.org', '@type': 'ComicSeries',
             name: state.metadata.title, description: state.metadata.description || '',
-            image: cover, url: `https://karatsubascans.com/manga/${mangafile}/`,
+            image: coverAbsolute, url: `https://karatsubascans.com/manga/${mangafile}/`,
             numberOfEpisodes: total,
             ...(state.metadata.author ? { author: { '@type': 'Person', name: state.metadata.author } } : {}),
             publisher: { '@type': 'Organization', name: 'KaratsubaScans', url: 'https://karatsubascans.com' },
@@ -158,8 +174,8 @@ export default function Manga() {
                 </div>
               </div>
               <div className="panel-surface col-span-2 min-w-0 rounded-card bg-panelBackgroundColour p-3 sm:col-span-1 sm:col-start-2 sm:p-4">
-                <p className={`regular max-w-2xl ${showFullDesc ? '' : 'clamp-4'}`}>{state.metadata.description || 'No description available.'}</p>
-                {(state.metadata.description?.length || 0) > 280 && (
+                <p ref={descRef} className={`regular max-w-2xl ${showFullDesc ? '' : 'clamp-4'}`}>{state.metadata.description || 'No description available.'}</p>
+                {(descClamped || showFullDesc) && (
                   <button type="button" className="link-underline min-h-11 font-semibold text-sm" aria-expanded={showFullDesc}
                     onClick={() => setShowFullDesc((v) => !v)}>{showFullDesc ? 'Show less' : 'Read more'}</button>
                 )}
@@ -217,7 +233,7 @@ export default function Manga() {
                 <Reveal key={c.name} delay={Math.min(i, 29) * 18}>
                   <Link to={`/read/${mangafile}/${c.index + 1}/1`}
                     aria-current={current ? 'true' : undefined}
-                    className="panel-surface group flex min-h-14 items-center gap-3 rounded-card bg-panelBackgroundColour px-4 py-2"
+                    className="chapter-link panel-surface group flex min-h-14 items-center gap-3 rounded-card bg-panelBackgroundColour px-4 py-2"
                     style={{
                       border: `1px solid ${current ? 'var(--accent)' : 'var(--hairline)'}`,
                       boxShadow: current ? 'var(--shadow-accent)' : 'var(--shadow-sm)',

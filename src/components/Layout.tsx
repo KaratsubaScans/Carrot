@@ -78,7 +78,7 @@ export default function Layout({ children }: { children: ReactNode }) {
               </span>
             </Link>
             <nav aria-label="Primary" className="ml-auto flex items-center gap-1 sm:gap-2">
-              <Link to="/" className={`link-underline min-h-11 inline-flex items-center px-2 font-semibold ${pathname === '/' ? 'is-active' : ''}`}>
+              <Link to="/" aria-current={pathname === '/' ? 'page' : undefined} className={`link-underline min-h-11 inline-flex items-center px-2 font-semibold ${pathname === '/' ? 'is-active' : ''}`}>
                 Library
               </Link>
               <Suspense fallback={<button type="button" className="dropdown flex items-center gap-2 pr-8 text-left max-w-[11rem]" style={{ minHeight: 44, height: 44 }} aria-label={`Colour theme: ${theme}`}><span className="flex-1 truncate">{theme}</span></button>}>

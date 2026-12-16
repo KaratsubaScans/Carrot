@@ -106,6 +106,8 @@ export default function Reader() {
   const announcedChapter = useRef('');
   const announceTimer = useRef<number | undefined>(undefined);
   const prevChapterToken = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const chapterKey = `${mangafile}/${chapterParam}`;
   const chapterKeyRef = useRef(chapterKey);
   chapterKeyRef.current = chapterKey;
@@ -123,6 +125,12 @@ export default function Reader() {
       // Clear any ready state so Back to a valid page re-runs this effect
       // (pageInvalid flips) and recovers instead of sticking on 404.
       positioned.current = false; settled.current = false; setIsSettled(false);
+      window.clearTimeout(navTimer.current);
+      window.clearTimeout(settleQuietTimer.current);
+      window.clearTimeout(settleMaxTimer.current);
+      window.clearTimeout(announceTimer.current);
+      navToken.current += 1;
+      prevChapterToken.current += 1;
       setLoad({ status: 'notfound' }); return;
     }
     const ctrl = new AbortController();
@@ -237,8 +245,18 @@ export default function Reader() {
       userScrolled.current = true;
       settleNow({ recompute: true });
     };
+    // Direct user input during a programmatic-scroll window still
+    // counts as a user scroll (the scroll event itself is suppressed
+    // by timestamp, so record it from the input events).
+    const onUserInput = () => { userScrolled.current = true; settleNow({ recompute: true }); };
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    window.addEventListener('wheel', onUserInput, { passive: true });
+    window.addEventListener('touchmove', onUserInput, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('wheel', onUserInput);
+      window.removeEventListener('touchmove', onUserInput);
+    };
   }, [ready, settleNow]);
 
   const scheduleQuietSettle = useCallback(() => {
@@ -451,10 +469,10 @@ export default function Reader() {
     const key = chapterKeyRef.current;
     try {
       const prev = await getPages(mangafile, ready.chapters[chapterIndex - 1].name);
-      if (token !== prevChapterToken.current || chapterKeyRef.current !== key) return;
+      if (!mounted.current || token !== prevChapterToken.current || chapterKeyRef.current !== key) return;
       goChapter(chapterIndex - 1, Math.max(prev.length, 1));
     } catch {
-      if (token !== prevChapterToken.current || chapterKeyRef.current !== key) return;
+      if (!mounted.current || token !== prevChapterToken.current || chapterKeyRef.current !== key) return;
       goChapter(chapterIndex - 1, 1);
     }
   }, [ready, chapterIndex, goChapter, mangafile]);

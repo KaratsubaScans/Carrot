@@ -39,6 +39,9 @@ const API_ORIGIN = 'https://files.karatsubascans.com';
 const API_TIMEOUT_MS = 2500;
 // Entry JS/CSS injected at build time by vite.config.ts.
 const ENTRY_ASSETS = __PRECACHE_ASSETS__;
+// Lazy route chunks (Reader/Manga/etc.), injected at build time:
+// precached best-effort so core routes work offline on first visit.
+const LAZY_ASSETS = __LAZY_ASSETS__;
 // Critical: the app cannot boot offline without these.
 const SHELL_PRECACHE = ['/index.html', ...ENTRY_ASSETS];
 // Best-effort statics, served from the shell cache when present.
@@ -57,6 +60,12 @@ self.addEventListener('install', (e) => {
       const res = await fetch(url, { cache: 'no-cache' });
       if (!cacheable(res)) throw new Error(`shell precache failed: ${url} (${res && res.status})`);
       await cache.put(url, res);
+    }));
+    await Promise.all(LAZY_ASSETS.map(async (url) => {
+      try {
+        const res = await fetch(url, { cache: 'no-cache' });
+        if (cacheable(res)) await cache.put(url, res);
+      } catch { /* lazy chunks are best-effort */ }
     }));
     await Promise.all(STATIC_PRECACHE.map(async (url) => {
       try {
@@ -147,9 +156,31 @@ async function fetchImage(request, url) {
   return fetch(request);
 }
 
+/* Skip the cache rewrite when the refresh is demonstrably the same
+ * image: matching etag/last-modified (and content-length when both
+ * send it), or — with no validators — same length and a cached copy
+ * under a day old. Rewriting every viewed page/cover churns storage
+ * and quota for zero benefit. */
+function imageUnchanged(hit, res) {
+  if (!hit) return false;
+  const h = (r, n) => r.headers.get(n);
+  const etag = h(hit, 'etag') && h(res, 'etag');
+  const modified = h(hit, 'last-modified') && h(res, 'last-modified');
+  const length = h(hit, 'content-length') && h(res, 'content-length');
+  if (length && h(hit, 'content-length') !== h(res, 'content-length')) return false;
+  if (etag || modified) {
+    return (!etag || h(hit, 'etag') === h(res, 'etag')) &&
+      (!modified || h(hit, 'last-modified') === h(res, 'last-modified'));
+  }
+  if (!length) return false;
+  const date = Date.parse(h(hit, 'date') || '');
+  return Number.isFinite(date) && Date.now() - date < 24 * 60 * 60 * 1000;
+}
+
 /* Stale-while-revalidate for images: serve cache instantly, refresh in
  * background (default cache mode, so fresh HTTP-cache entries cost no
- * network). Only ok/non-opaque refreshes replace the cached copy. */
+ * network). Only ok/non-opaque refreshes replace the cached copy, and
+ * unchanged refreshes (imageUnchanged) skip the rewrite entirely. */
 function imageSWR(e, url) {
   const { request } = e;
   e.respondWith((async () => {
@@ -157,7 +188,9 @@ function imageSWR(e, url) {
     const hit = await cache.match(request).catch(() => null);
     const refresh = fetchImage(request, url)
       .then((res) => {
-        if (cacheable(res)) cachePut(e, IMAGES, request, res.clone(), IMAGE_CAP, IMAGE_BYTE_CAP);
+        if (cacheable(res) && !imageUnchanged(hit, res)) {
+          cachePut(e, IMAGES, request, res.clone(), IMAGE_CAP, IMAGE_BYTE_CAP);
+        }
         return res;
       })
       .catch(() => null);
@@ -203,18 +236,29 @@ self.addEventListener('fetch', (e) => {
 
   if (request.mode === 'navigate') {
     e.respondWith((async () => {
-      try {
-        const res = await fetch(request);
-        const isShellPath = sameOrigin && (url.pathname === '/' || url.pathname === '/index.html');
+      const isShellPath = sameOrigin && (url.pathname === '/' || url.pathname === '/index.html');
+      const network = fetch(request).then((res) => {
         const isHtml = (res.headers.get('content-type') || '').includes('text/html');
         if (isShellPath && isHtml && cacheable(res)) {
           cachePut(e, SHELL, '/index.html', res.clone(), 0);
         }
         return res;
-      } catch {
-        return (await caches.match('/index.html').catch(() => null)) ||
-          new Response('Offline', { status: 504, statusText: 'Offline' });
+      });
+      const shell = await caches.match('/index.html').catch(() => null);
+      if (!shell) {
+        try { return await network; }
+        catch { return new Response('Offline', { status: 504, statusText: 'Offline' }); }
       }
+      // Hung network must not blank the app: after ~3s serve the cached
+      // shell while the fetch continues in waitUntil (and refreshes the
+      // shell cache via cachePut above when it lands).
+      const winner = await Promise.race([
+        network.catch(() => null),
+        new Promise((resolve) => { setTimeout(() => resolve(null), 3000); }),
+      ]);
+      if (winner) return winner;
+      e.waitUntil(network.catch(() => null));
+      return shell;
     })());
     return;
   }
