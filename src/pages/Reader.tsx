@@ -603,33 +603,40 @@ export default function Reader() {
     }
   }, [ready, chapterIndex, goChapter, mangafile]);
 
-  const nextPage = useCallback((clicked = false) => {
+  // Long-strip click/hotkey turns scroll ~85% of a viewport, NOT to the
+  // next page top: manhwa slices are thousands of px tall, so a page-top
+  // jump skips most of the chapter. Only at the very bottom does a turn
+  // advance the chapter. Menu page buttons keep true page jumps.
+  const nextPage = useCallback((scrollStep = false) => {
     setDir(1);
     if (!ready) return;
     if (ready.pages.length === 0) { if (settings.autoLoadChapter) nextChapter(); return; }
-    if (page + 1 < ready.pages.length) {
-      if (mode === ReaderMode.longStrip && clicked) {
-        cancelSettle();
-        spyQuietUntil.current = Date.now() + 800;
-        scrollToPage(page + 1, scrollBehavior());
-        syncPage(page + 1);
-      } else updatePage(page + 1);
-    } else if (settings.autoLoadChapter) nextChapter();
-  }, [ready, page, mode, settings.autoLoadChapter, updatePage, nextChapter, scrollToPage, syncPage, cancelSettle]);
+    if (mode === ReaderMode.longStrip && scrollStep) {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      if (window.scrollY >= max - 4) { if (settings.autoLoadChapter) nextChapter(); return; }
+      cancelSettle();
+      userScrolled.current = true;
+      window.scrollBy({ top: window.innerHeight * 0.85, behavior: scrollBehavior() });
+      return;
+    }
+    if (page + 1 < ready.pages.length) updatePage(page + 1);
+    else if (settings.autoLoadChapter) nextChapter();
+  }, [ready, page, mode, settings.autoLoadChapter, updatePage, nextChapter, cancelSettle]);
 
-  const previousPage = useCallback((clicked = false) => {
+  const previousPage = useCallback((scrollStep = false) => {
     setDir(-1);
     if (!ready) return;
     if (ready.pages.length === 0) { if (settings.autoLoadChapter) void previousChapter(true); return; }
-    if (page > 0) {
-      if (mode === ReaderMode.longStrip && clicked) {
-        cancelSettle();
-        spyQuietUntil.current = Date.now() + 800;
-        scrollToPage(page - 1, scrollBehavior());
-        syncPage(page - 1);
-      } else updatePage(page - 1);
-    } else if (settings.autoLoadChapter) void previousChapter(true);
-  }, [ready, page, mode, settings.autoLoadChapter, updatePage, previousChapter, scrollToPage, syncPage, cancelSettle]);
+    if (mode === ReaderMode.longStrip && scrollStep) {
+      if (window.scrollY <= 4) { if (settings.autoLoadChapter) void previousChapter(true); return; }
+      cancelSettle();
+      userScrolled.current = true;
+      window.scrollBy({ top: -window.innerHeight * 0.85, behavior: scrollBehavior() });
+      return;
+    }
+    if (page > 0) updatePage(page - 1);
+    else if (settings.autoLoadChapter) void previousChapter(true);
+  }, [ready, page, mode, settings.autoLoadChapter, updatePage, previousChapter, cancelSettle]);
 
   /* Preload neighbours (single-page) + next chapter near the end. */
   useEffect(() => {
@@ -662,10 +669,10 @@ export default function Reader() {
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         if (interactive) return;
         e.preventDefault();
-        if (e.key === 'ArrowLeft') previousPage(); else nextPage();
+        if (e.key === 'ArrowLeft') previousPage(true); else nextPage(true);
       }
-      else if (!interactive && keyBindings.previousPage && key === keyBindings.previousPage) { e.preventDefault(); previousPage(); }
-      else if (!interactive && keyBindings.nextPage && key === keyBindings.nextPage) { e.preventDefault(); nextPage(); }
+      else if (!interactive && keyBindings.previousPage && key === keyBindings.previousPage) { e.preventDefault(); previousPage(true); }
+      else if (!interactive && keyBindings.nextPage && key === keyBindings.nextPage) { e.preventDefault(); nextPage(true); }
       else if (!interactive && keyBindings.previousChapter && key === keyBindings.previousChapter) void previousChapter();
       else if (!interactive && keyBindings.nextChapter && key === keyBindings.nextChapter) nextChapter();
     };
