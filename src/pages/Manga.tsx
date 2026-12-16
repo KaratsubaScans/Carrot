@@ -203,9 +203,10 @@ export default function Manga() {
         <span aria-hidden="true">←</span> Library
       </Link>
       {state.status === 'loading' ? (
-        <div aria-busy="true" aria-label="Loading title" className="pt-2">
-          <div className="skeleton h-64 sm:h-72" />
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 pt-6">
+        <div aria-busy="true" className="pt-2">
+          <span role="status" className="sr-only">Loading title…</span>
+          <div aria-hidden="true" className="skeleton h-64 sm:h-72" />
+          <div aria-hidden="true" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 pt-6">
             {Array.from({ length: 8 }).map((_, i) => <div key={i} className="skeleton h-14" style={{ animationDelay: `${i * 60}ms` }} />)}
           </div>
         </div>
@@ -216,7 +217,12 @@ export default function Manga() {
               style={{ border: '1px solid var(--hairline)' }}>
               <p className="regular text-sm">{state.degraded}</p>
               <button type="button" className="btn ml-auto"
-                onClick={() => { clearRequestCache(); setAttempt((a) => a + 1); }}>Retry</button>
+                onClick={() => {
+                  // Banner unmounts and the loading skeleton swaps in:
+                  // focus the persistent <main>, not <body>.
+                  document.getElementById('main')?.focus({ preventScroll: true });
+                  clearRequestCache(); setAttempt((a) => a + 1);
+                }}>Retry</button>
             </div>
           )}
           {/* Hero with blurred cover backdrop */}

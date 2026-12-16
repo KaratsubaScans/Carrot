@@ -60,16 +60,30 @@ const cacheable = (res, allowHtml = false) =>
 async function isShellDocument(res) {
   if (!cacheable(res, true) || !isHtml(res)) return false;
   try {
-    const text = await res.text();
+    // Bounded read: a body that stalls after headers must not hang
+    // the caller (install precache is also abort-covered; navigation
+    // shell refresh is not).
+    const text = await Promise.race([
+      res.text(),
+      new Promise((_, reject) => { setTimeout(() => reject(new Error('shell read timeout')), 4000); }),
+    ]);
     return text.includes('id="root"') && text.includes('/assets/');
   } catch { return false; }
 }
 const BEST_EFFORT_TIMEOUT_MS = 4000;
-function fetchWithTimeout(url, ms = BEST_EFFORT_TIMEOUT_MS) {
+/* Timeout covers headers AND body: `consume(res)` runs while the
+ * abort timer is still armed, so a response whose body stalls
+ * mid-cache.put / mid-text() is aborted instead of hanging install
+ * (clearing the timer when fetch() resolves only bounded headers). */
+async function fetchWithTimeout(url, ms, consume) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
-  return fetch(url, { cache: 'no-cache', signal: ctrl.signal })
-    .finally(() => clearTimeout(t));
+  try {
+    const res = await fetch(url, { cache: 'no-cache', signal: ctrl.signal });
+    return await consume(res);
+  } finally {
+    clearTimeout(t);
+  }
 }
 
 self.addEventListener('install', (e) => {
@@ -78,22 +92,22 @@ self.addEventListener('install', (e) => {
     // All-or-nothing shell precache: any failure rejects the install, so
     // the previous SW (and its caches) stay untouched — no purge of a
     // working shell for a broken deploy.
-    await Promise.all(SHELL_PRECACHE.map(async (url) => {
-      const res = await fetchWithTimeout(url, 10000);
+    await Promise.all(SHELL_PRECACHE.map((url) => fetchWithTimeout(url, 10000, async (res) => {
       const isIndex = url === '/index.html';
       if (isIndex ? !(await isShellDocument(res.clone())) : !cacheable(res)) {
         throw new Error(`shell precache failed: ${url} (${res && res.status})`);
       }
       await putWithQuotaRecovery(cache, url, res);
-    }));
+    })));
     // Shell is in: activate promptly. Best-effort precache (lazy chunks
     // + statics) runs under a hard deadline with per-fetch timeouts so
     // a hung connection can never block skipWaiting/activation.
     await self.skipWaiting();
     const bestEffort = Promise.all([...LAZY_ASSETS, ...STATIC_PRECACHE].map(async (url) => {
       try {
-        const res = await fetchWithTimeout(url);
-        if (cacheable(res)) await cache.put(url, res);
+        await fetchWithTimeout(url, BEST_EFFORT_TIMEOUT_MS, async (res) => {
+          if (cacheable(res)) await cache.put(url, res);
+        });
       } catch { /* best-effort: timeout/quota/network all fine */ }
     }));
     await Promise.race([

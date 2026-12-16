@@ -35,26 +35,40 @@ const PageItem = memo(function PageItem(props: {
   //  Fit Width  — capped 56rem column, natural aspect.
   //  Fit Height — one viewport tall (width derived from aspect ratio,
   //               capped at 100% so narrow screens stay full-width).
-  //  Original   — natural pixel width capped at 100%; until the image
-  //               loads, reserve the Fit Width box so scroll height
-  //               does not jump, then shrink/grow to natural size.
+  //  Original   — natural pixel width (capped at 100%) centred inside
+  //               the same reserved aspect-ratio box Fit Width uses.
+  //               The box NEVER resizes on load: shrinking it to
+  //               fit-content when natural width < 56rem (typical
+  //               desktop pages, and every manhwa page, which forces
+  //               Original) shifted everything below up ~10-20% as
+  //               lazy pages loaded above the viewport.
   const r = ownRatio ?? ratio;
   const stripStyle: React.CSSProperties =
     sizing === ImageSizing.fitHeight
       ? { aspectRatio: String(r), width: `min(100%, calc((100dvh - 1.5rem) * ${r}))` }
-      : sizing === ImageSizing.original && state === 'loaded'
-        ? { width: 'fit-content', maxWidth: '100%' }
-        : { aspectRatio: String(r), width: 'min(100%, 56rem)' };
+      : { aspectRatio: String(r), width: 'min(100%, 56rem)' };
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [retried, setRetried] = useState(false);
   return (
-    <div data-page-index={index} ref={(el) => registerRef(index, el)}
-      className={`page-wrap ${sizingClass}`}
+    <div data-page-index={index} tabIndex={-1}
+      ref={(el) => { wrapRef.current = el; registerRef(index, el); }}
+      className={`page-wrap ${sizingClass}${mode === ReaderMode.longStrip && sizing === ImageSizing.original ? ' flex items-center justify-center' : ''}`}
       style={mode === ReaderMode.longStrip ? stripStyle : undefined}>
+      {retried && state === 'loading' && (
+        <span role="status" className="sr-only">Reloading page {index + 1}…</span>
+      )}
       {state === 'failed' ? (
         <div className="panel-surface bg-panelBackgroundColour p-6 text-center">
           <p className="regular">Page {index + 1} failed to load.</p>
           <button type="button" className="btn mt-2"
             onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}
-            onClick={(e) => { e.stopPropagation(); setState('loading'); }}>Retry page</button>
+            onClick={(e) => {
+              e.stopPropagation();
+              // The button unmounts on retry: hand focus to the page
+              // container (tabIndex -1) instead of dropping it to body.
+              wrapRef.current?.focus({ preventScroll: true });
+              setRetried(true); setState('loading');
+            }}>Retry page</button>
         </div>
       ) : (
         <>
@@ -63,8 +77,11 @@ const PageItem = memo(function PageItem(props: {
             fetchPriority={eager ? 'high' : 'auto'}
             className={`page-img ${mode === ReaderMode.singlePage
               ? 'w-full h-full object-contain'
-              : sizing === ImageSizing.original && state === 'loaded'
-                ? 'w-auto max-w-full h-auto block'
+              : sizing === ImageSizing.original
+                // Natural width centred in the reserved box (flex on
+                // the wrap); max-h-full keeps it inside the box height
+                // so load never changes layout height.
+                ? 'w-auto max-w-full max-h-full h-auto block'
                 : 'w-full h-auto block'} ${state === 'loaded' ? 'is-loaded' : ''}`}
             style={mode === ReaderMode.singlePage
               ? { animation: `${dir === 1 ? 'page-in-next' : 'page-in-prev'} var(--dur) var(--ease-out) both` } : undefined}

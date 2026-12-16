@@ -37,12 +37,23 @@ function MangaControl(props: Props) {
     updateReaderSettings({ menuOpen: false });
     toggleRef.current?.focus();
   };
+  // Prev/next page buttons disable themselves when the click lands on
+  // the first/last page; without a successor, keyboard focus drops to
+  // <body> and tab order restarts. Hand focus to the page select.
+  const pageStep = (dir: 1 | -1) => () => {
+    if (dir < 0) props.previousPage(); else props.nextPage();
+    const landsOnBound = dir < 0 ? page - 1 <= 0 : page + 1 >= pages.length - 1;
+    if (landsOnBound) document.getElementById('page-select')?.focus({ preventScroll: true });
+  };
   const isManga = mangaType === 'manga';
   const effectiveMode = isManga ? readerSettings.readerMode : ReaderMode.longStrip;
   const effectiveSizing = isManga ? readerSettings.imageSizing : ImageSizing.original;
   return (
     <div className="menuWrapper">
-      <div className="menu-toggle-wrap" style={{ transform: readerSettings.menuOpen ? 'translateX(min(20rem, 85vw))' : 'translateX(0)' }}>
+      {/* Toggle travel matches the menu width (MangaControl.css .menu):
+          capped so left offset + travel + 44px button + focus halo
+          stays inside a 320px viewport instead of clipping ~4px. */}
+      <div className="menu-toggle-wrap" style={{ transform: readerSettings.menuOpen ? 'translateX(min(20rem, calc(100vw - 4rem)))' : 'translateX(0)' }}>
         <button ref={toggleRef} type="button" aria-label={readerSettings.menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={readerSettings.menuOpen} aria-controls="reader-menu"
           onClick={() => updateReaderSettings({ menuOpen: !readerSettings.menuOpen })}
           onKeyDown={(e) => { if (e.key === 'Escape' && open && !document.querySelector('[role="dialog"]')) { e.stopPropagation(); closeMenu(); } }}
@@ -70,11 +81,11 @@ function MangaControl(props: Props) {
         <div className="control">
           <label htmlFor="page-select" className="menu-label">Page</label>
           <div className="control-title">
-            <button type="button" aria-label="Previous page" className="icon-btn" disabled={page <= 0} onClick={props.previousPage}><ChevronLeftIcon /></button>
+            <button type="button" aria-label="Previous page" className="icon-btn" disabled={page <= 0} onClick={pageStep(-1)}><ChevronLeftIcon /></button>
             <Select id="page-select" wrapClassName="flex-1" value={page} onChange={(e) => updatePage(Number(e.currentTarget.value))}>
               {pages.map((p, i) => <option value={i} key={p.name}>{i + 1}</option>)}
             </Select>
-            <button type="button" aria-label="Next page" className="icon-btn" disabled={pages.length === 0 || page >= pages.length - 1} onClick={props.nextPage}><ChevronRightIcon /></button>
+            <button type="button" aria-label="Next page" className="icon-btn" disabled={pages.length === 0 || page >= pages.length - 1} onClick={pageStep(1)}><ChevronRightIcon /></button>
           </div>
           <div className="text-sm text-muted">Page {pages.length ? page + 1 : 0} of {pages.length}</div>
         </div>

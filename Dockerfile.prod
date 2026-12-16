@@ -6,7 +6,11 @@ COPY . ./
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine
-COPY nginx.docker.conf /etc/nginx/conf.d/default.conf
+# From the build stage, not the build context: prerender rewrites the
+# slug allowlist in this file during `npm run build`, and the image
+# must carry the refreshed list (a context copy would go stale and
+# 404 newly added titles' reader routes).
+COPY --from=build /app/nginx.docker.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 8080
 HEALTHCHECK CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1

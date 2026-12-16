@@ -15,9 +15,10 @@
 .FitWidth { width: 100%; max-width: 100%; }
 /* Long-strip Image Size variants (widths set inline per page in
    PageItem, since Fit Height depends on the page's aspect ratio):
-   Original = natural width capped at 100%, Fit Width = min(100%,
-   56rem), Fit Height = one viewport tall. All reserve aspect-ratio
-   space pre-load so scrolling never jumps. */
+   Original = natural width centred in the reserved box, Fit Width =
+   min(100%, 56rem), Fit Height = one viewport tall. All reserve
+   aspect-ratio space pre-load and keep that exact box after load, so
+   scrolling never jumps. */
 .page-wrap {
   position: relative;
   max-width: 100%;

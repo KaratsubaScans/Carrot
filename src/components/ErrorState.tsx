@@ -9,7 +9,16 @@ export default function ErrorState({ message, onRetry }: { message: string; onRe
         <h1 className="heading pt-4">Something went wrong</h1>
         <p className="regular py-2 text-muted">{message}</p>
         <div className="flex flex-wrap justify-center gap-3 pt-3">
-          {onRetry && <button type="button" onClick={onRetry} className="btn btn-accent">Retry</button>}
+          {onRetry && (
+            <button type="button" className="btn btn-accent"
+              onClick={() => {
+                // Retry unmounts this whole state (parent swaps in its
+                // loading UI, which announces via role="status"): hand
+                // focus to the persistent <main> instead of <body>.
+                document.getElementById('main')?.focus({ preventScroll: true });
+                onRetry();
+              }}>Retry</button>
+          )}
           <Link to="/" className="btn">Return home</Link>
         </div>
       </div>

@@ -170,23 +170,38 @@ export default function Home() {
             {state.degraded} title{state.degraded === 1 ? '' : 's'} could not be fully loaded — showing placeholders.
           </p>
           <button type="button" className="btn ml-auto"
-            onClick={() => { clearRequestCache(); setAttempt((a) => a + 1); }}>Retry</button>
+            onClick={() => {
+              // Banner unmounts and the loading skeleton swaps in:
+              // focus the persistent <main>, not <body>.
+              document.getElementById('main')?.focus({ preventScroll: true });
+              clearRequestCache(); setAttempt((a) => a + 1);
+            }}>Retry</button>
         </div>
       )}
       <p role="status" aria-live="polite" className="sr-only">
         {state.status === 'ready' ? `${groups.reduce((n, [, ts]) => n + ts.length, 0)} titles shown${query ? ` matching “${query}”` : ''}` : ''}
       </p>
       {state.status === 'loading' ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5 py-4" aria-busy="true" aria-label="Loading titles">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5 py-4" aria-busy="true">
+          <span role="status" className="sr-only">Loading titles…</span>
           {Array.from({ length: 10 }).map((_, i) => (
-            <div key={i} style={{ animationDelay: `${i * 70}ms` }} className="skeleton aspect-[2/3]" />
+            <div key={i} aria-hidden="true" style={{ animationDelay: `${i * 70}ms` }} className="skeleton aspect-[2/3]" />
           ))}
         </div>
       ) : groups.length === 0 ? (
         <div className="py-16 text-center" style={{ animation: 'pop-in var(--dur-slow) var(--ease-spring) both' }}>
           <img src={Logo} alt="" width={72} height={72} className="mx-auto opacity-60" />
           <p className="regular pt-4">{query ? `No titles match “${query}”.` : 'No titles found yet.'}</p>
-          {query && <button type="button" className="btn mt-3" onClick={() => setQuery('')}>Clear search</button>}
+          {query && (
+            <button type="button" className="btn mt-3"
+              onClick={() => {
+                // Button unmounts once the query clears: return focus
+                // to the search input (the live region above announces
+                // the restored title count).
+                document.getElementById('search')?.focus({ preventScroll: true });
+                setQuery('');
+              }}>Clear search</button>
+          )}
         </div>
       ) : (
         groups.map(([group, titles]) => (
@@ -204,6 +219,11 @@ export default function Home() {
                 const p = resolveProgress(progress[item.mangafile], item.names.map((name) => ({ name })));
                 const pct = p && item.chapters ? Math.round(progressFraction(p, item.chapters) * 100) : 0;
                 const continueLabel = p ? (item.labels[p.chapter] ?? String(p.chapter + 1)) : '';
+                // Finished = last chapter, last page (same test as the
+                // hero in-progress count): offer a re-read from ch. 1
+                // instead of a "Continue" at 100%.
+                const finished = !!p && item.chapters > 0 && p.chapter >= item.chapters - 1
+                  && !!p.pages && p.page >= p.pages - 1;
                 return (
                   <Reveal key={item.mangafile} delay={Math.min(i, 9) * 60}>
                     <article className="group relative overflow-hidden rounded-card bg-panelBackgroundColour"
@@ -236,11 +256,11 @@ export default function Home() {
                       </Link>
                       {p && (
                         <>
-                          <Link to={`/read/${item.mangafile}/${p.chapter + 1}/${p.page + 1}`}
-                            aria-label={`Continue ${item.title} chapter ${continueLabel}`}
+                          <Link to={finished ? `/read/${item.mangafile}/1/1` : `/read/${item.mangafile}/${p.chapter + 1}/${p.page + 1}`}
+                            aria-label={finished ? `Finished ${item.title} — read again from chapter 1` : `Continue ${item.title} chapter ${continueLabel}`}
                             className="btn btn-accent card-continue absolute inset-x-3 bottom-3 min-h-11"
                             style={{ boxShadow: 'var(--shadow-accent)' }}>
-                            Continue ch. {continueLabel}
+                            {finished ? 'Finished — read again' : `Continue ch. ${continueLabel}`}
                           </Link>
                           <div className="absolute inset-x-0 bottom-0 h-1" style={{ background: 'rgb(0 0 0 / 0.35)' }}
                             role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${item.title} reading progress`}>

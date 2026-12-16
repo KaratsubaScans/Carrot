@@ -19,15 +19,33 @@ function parseJson(raw: string | null): Record<string, unknown> {
     return out;
   } catch { return Object.create(null) as Record<string, unknown>; }
 }
+/** Current persisted-settings version. v2 (round 7): reset a stored
+ *  Fit Height sizing to Fit Width once — see loadSettings. */
+export const SETTINGS_VERSION = 2;
 export const defaultSettings: ReaderSettings = {
   readerMode: ReaderMode.longStrip, imageSizing: ImageSizing.fitWidth,
   colourTheme: 'Light', menuOpen: true, autoLoadChapter: true,
+  settingsVersion: SETTINGS_VERSION,
 };
 export function loadSettings(): ReaderSettings {
   const p = parseJson(safeGet(StorageKey.carrotSettings));
+  const storedVersion = typeof p.settingsVersion === 'number' && Number.isFinite(p.settingsVersion)
+    ? p.settingsVersion : 1;
+  const storedSizing = Object.values(ImageSizing).includes(p.imageSizing as ImageSizing)
+    ? p.imageSizing as ImageSizing : defaultSettings.imageSizing;
   return {
     readerMode: Object.values(ReaderMode).includes(p.readerMode as ReaderMode) ? p.readerMode as ReaderMode : defaultSettings.readerMode,
-    imageSizing: Object.values(ImageSizing).includes(p.imageSizing as ImageSizing) ? p.imageSizing as ImageSizing : defaultSettings.imageSizing,
+    // One-time v1->v2 migration: Fit Height used to be the default and
+    // a no-op in long-strip, and updateSettings persists the full
+    // settings object on any patch — so pre-v2 storage saying
+    // "Fit Height" almost never records a deliberate choice. Now that
+    // Fit Height is a real viewport-tall strip mode (opt-in), reset it
+    // to Fit Width once. The returned object carries v2, so the next
+    // settings write persists the migration, and a Fit Height chosen
+    // after that is stored at v2 and preserved.
+    imageSizing: storedVersion < SETTINGS_VERSION && storedSizing === ImageSizing.fitHeight
+      ? ImageSizing.fitWidth : storedSizing,
+    settingsVersion: SETTINGS_VERSION,
     // carrotTheme is the single source of truth (header + reader share it).
     colourTheme: (() => { const t = safeGet(StorageKey.carrotTheme); return hasTheme(t) ? t : (hasTheme(p.colourTheme) ? p.colourTheme : 'Light'); })(),
     menuOpen: typeof p.menuOpen === 'boolean' ? p.menuOpen : defaultSettings.menuOpen,

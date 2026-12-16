@@ -1,7 +1,10 @@
 .menu {
   /* Solid panel (not glass): text over arbitrary manga pages. */
   background: var(--panelBackgroundColour);
-  @apply w-80 max-w-[85vw];
+  /* Width capped at 100vw - 4rem (not 85vw) so the open menu + its
+     toggle (left 0.5rem + travel + 44px + halo) fits 320px viewports
+     without clipping; toggle travel in MangaControl.tsx matches. */
+  width: min(20rem, calc(100vw - 4rem));
   @apply flex flex-col p-5 gap-y-5;
   height: 100dvh;
   overflow-y: auto;

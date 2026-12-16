@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { KeyBindings } from 'types/reader.types';
 
 const LABELS: { key: keyof KeyBindings; label: string }[] = [
@@ -11,6 +11,7 @@ type Props = { settings: KeyBindings; setSettings: (s: Partial<KeyBindings>) => 
 export default function HotKeys({ settings, setSettings }: Props) {
   const [listening, setListening] = useState<keyof KeyBindings | null>(null);
   const [message, setMessage] = useState('');
+  const rebindRefs = useRef<Partial<Record<keyof KeyBindings, HTMLButtonElement | null>>>({});
   const capture = (field: keyof KeyBindings) => (e: React.KeyboardEvent) => {
     // Tab must move focus (keyboard users tabbing through the dialog),
     // never be swallowed as a rebind attempt: cancel listening and let
@@ -43,7 +44,8 @@ export default function HotKeys({ settings, setSettings }: Props) {
       {LABELS.map(({ key, label }) => (
         <div key={key} className="flex flex-row items-center space-x-4 py-1">
           <span className="flex-grow">{label}:</span>
-          <button type="button" aria-label={`Rebind ${label}, currently ${settings[key] || 'off'}`}
+          <button type="button" ref={(el) => { rebindRefs.current[key] = el; }}
+            aria-label={`Rebind ${label}, currently ${settings[key] || 'off'}`}
             className={`btn font-mono ${listening === key ? 'btn-accent' : ''}`} style={listening === key ? { animation: 'toast-in var(--dur) var(--ease-spring) both' } : undefined}
             onClick={() => { setMessage(''); setListening(key); }} onKeyDown={listening === key ? capture(key) : undefined}
             onBlur={() => setListening(null)}>
@@ -51,7 +53,13 @@ export default function HotKeys({ settings, setSettings }: Props) {
           </button>
           <button type="button" className="btn" disabled={!settings[key]}
             aria-label={`Turn off ${label} shortcut`}
-            onClick={() => { setListening(null); setSettings({ [key]: '' }); setMessage(`${label} shortcut is off.`); }}>
+            onClick={() => {
+              // This button disables itself on activation: hand focus
+              // to the row's rebind button instead of dropping it to
+              // <body> inside the modal.
+              rebindRefs.current[key]?.focus();
+              setListening(null); setSettings({ [key]: '' }); setMessage(`${label} shortcut is off.`);
+            }}>
             Off
           </button>
         </div>

@@ -1,6 +1,12 @@
 export enum ReaderMode { longStrip = 'Long Strip', singlePage = 'Single Page' }
 export enum ImageSizing { original = 'Original', fitWidth = 'Fit Width', fitHeight = 'Fit Height' }
-export interface ReaderSettings { readerMode: ReaderMode; imageSizing: ImageSizing; colourTheme: string; menuOpen: boolean; autoLoadChapter: boolean; }
+export interface ReaderSettings {
+  readerMode: ReaderMode; imageSizing: ImageSizing; colourTheme: string;
+  menuOpen: boolean; autoLoadChapter: boolean;
+  /** Persisted-settings schema version; drives one-time migrations in
+   *  loadSettings. Absent in pre-versioning storage (= version 1). */
+  settingsVersion: number;
+}
 export interface KeyBindings { previousPage: string; nextPage: string; previousChapter: string; nextChapter: string; }
 export enum StorageKey { carrotSettings = 'carrotSettings', carrotTheme = 'carrotTheme', carrotKeyBindings = 'carrotKeyBindings', carrotProgress = 'carrotProgress' }
 export interface Page { name: string }

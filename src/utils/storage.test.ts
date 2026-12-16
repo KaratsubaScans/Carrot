@@ -4,7 +4,7 @@ import {
   loadProgress, saveProgress, mergeProgress, parseProgress,
   resolveProgress, progressFraction,
 } from './storage';
-import { StorageKey, Progress } from 'types/reader.types';
+import { StorageKey, Progress, ImageSizing } from 'types/reader.types';
 
 // vitest node env has no localStorage; storage helpers must not throw.
 describe('storage validation without localStorage', () => {
@@ -130,6 +130,42 @@ describe('resolveProgress (re-anchor by chapter name)', () => {
   it('undefined for missing progress or empty chapter list', () => {
     expect(resolveProgress(undefined, chapters)).toBeUndefined();
     expect(resolveProgress({ chapter: 0, page: 0, updatedAt: 1 }, [])).toBeUndefined();
+  });
+});
+
+describe('settings v1->v2 fitHeight migration', () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it('resets a pre-versioning stored Fit Height to Fit Width once', () => {
+    // Pre-v2 storage has no settingsVersion: Fit Height there was the
+    // old no-op default persisted by any settings patch, not a choice.
+    store.set(StorageKey.carrotSettings, JSON.stringify({
+      readerMode: 'Long Strip', imageSizing: 'Fit Height', menuOpen: false,
+    }));
+    const s = loadSettings();
+    expect(s.imageSizing).toBe(ImageSizing.fitWidth);
+    expect(s.settingsVersion).toBe(2);
+    expect(s.menuOpen).toBe(false); // other stored settings untouched
+  });
+  it('preserves a deliberate Fit Height stored at v2', () => {
+    store.set(StorageKey.carrotSettings, JSON.stringify({
+      imageSizing: 'Fit Height', settingsVersion: 2,
+    }));
+    expect(loadSettings().imageSizing).toBe(ImageSizing.fitHeight);
+  });
+  it('preserves other pre-v2 sizing choices', () => {
+    store.set(StorageKey.carrotSettings, JSON.stringify({ imageSizing: 'Original' }));
+    expect(loadSettings().imageSizing).toBe(ImageSizing.original);
+    store.set(StorageKey.carrotSettings, JSON.stringify({ imageSizing: 'Fit Width' }));
+    expect(loadSettings().imageSizing).toBe(ImageSizing.fitWidth);
   });
 });
 

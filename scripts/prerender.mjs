@@ -5,7 +5,7 @@
 // are noindex). nginx try_files $uri $uri/ /index.html serves these for
 // /manga/<slug>/. MUST NOT fail the build: network/IO problems exit 0.
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
-import { fetchTitles, SITE, esc, truncate, isValidSlug } from './seo-data.mjs';
+import { fetchTitlesDetailed, SITE, esc, truncate, isValidSlug } from './seo-data.mjs';
 
 // Replacement functions everywhere: metadata containing $&, $1 etc. must
 // never be interpreted as replacement patterns.
@@ -13,7 +13,7 @@ const setAttr = (html, re, value) => html.replace(re, (_m, pre, post) => `${pre}
 
 try {
   const shell = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8');
-  const titles = await fetchTitles();
+  const { titles, listedSlugs, complete } = await fetchTitlesDetailed();
   if (!titles.length) { console.warn('prerender: no titles fetched, skipping'); process.exit(0); }
   for (const t of titles) {
     if (!isValidSlug(t.slug)) continue;
@@ -62,27 +62,41 @@ try {
   // and never fails the build. Deploy still copies nginx.conf by hand,
   // so a changed list only takes effect on the next config deploy.
   try {
-    const slugs = titles.map((t) => t.slug).filter(isValidSlug).sort();
-    if (slugs.length) {
-      const alt = slugs.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-      const block =
-        '        # BEGIN generated-slugs — known-title allowlist, rewritten by\n' +
-        '        # scripts/prerender.mjs at build time; do not edit by hand.\n' +
-        '        # Unknown slugs fall through to a real 404 (no soft-404 shell).\n' +
-        `        if ($uri ~ "^/(manga/(${alt})/?|read/(${alt})/[0-9]+/[0-9]+/?)$") {\n` +
-        '            rewrite ^ /index.html last;\n' +
-        '        }\n' +
-        '        # END generated-slugs';
+    // The allowlist comes from the directory listing (authoritative for
+    // which titles exist), NOT the fetched subset: a title whose
+    // .metadata fetch transiently failed is skipped from `titles` but
+    // must stay reachable. On a partial fetch, additionally union with
+    // each conf's existing list so the allowlist can never shrink
+    // because of a flaky build; it only shrinks on a complete fetch
+    // where the listing itself no longer contains the title.
+    const listed = listedSlugs.filter(isValidSlug);
+    if (listed.length) {
       for (const conf of ['../nginx.conf', '../nginx.docker.conf']) {
         const path = new URL(conf, import.meta.url);
         const text = await readFile(path, 'utf8');
-        const next = text.replace(
-          /[ \t]*# BEGIN generated-slugs[\s\S]*?# END generated-slugs/,
-          () => block,
-        );
-        if (next === text && !text.includes(alt)) {
+        const marker = text.match(/[ \t]*# BEGIN generated-slugs[\s\S]*?# END generated-slugs/);
+        if (!marker) {
           console.warn(`prerender: generated-slugs markers not found in ${conf}, skipped`);
-        } else if (next !== text) {
+          continue;
+        }
+        let slugs = listed;
+        if (!complete) {
+          const existing = (marker[0].match(/manga\/\(([^)]+)\)/)?.[1] || '')
+            .split('|').map((s) => s.replace(/\\(.)/g, '$1')).filter(isValidSlug);
+          slugs = [...new Set([...listed, ...existing])].sort();
+          console.warn(`prerender: partial title fetch (${titles.length}/${listed.length}); slug allowlist in ${conf} unioned with existing (${slugs.length} titles), not shrunk`);
+        }
+        const alt = slugs.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+        const block =
+          '        # BEGIN generated-slugs — known-title allowlist, rewritten by\n' +
+          '        # scripts/prerender.mjs at build time; do not edit by hand.\n' +
+          '        # Unknown slugs fall through to a real 404 (no soft-404 shell).\n' +
+          `        if ($uri ~ "^/(manga/(${alt})/?|read/(${alt})/[1-9][0-9]*/[1-9][0-9]*/?)$") {\n` +
+          '            rewrite ^ /index.html last;\n' +
+          '        }\n' +
+          '        # END generated-slugs';
+        const next = text.replace(marker[0], () => block);
+        if (next !== text) {
           await writeFile(path, next);
           console.log(`prerender: updated slug allowlist in ${conf} (${slugs.length} titles)`);
         }

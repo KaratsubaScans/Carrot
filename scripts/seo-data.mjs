@@ -21,6 +21,17 @@ function safeCover(url) {
 }
 
 export async function fetchTitles() {
+  return (await fetchTitlesDetailed()).titles;
+}
+
+/** Like fetchTitles, but also reports every slug in the directory
+ *  listing and whether all of them loaded. The listing is a single
+ *  request (all-or-nothing), so listedSlugs is authoritative for which
+ *  titles exist even when an individual .metadata fetch fails and that
+ *  title is skipped from `titles` — callers that rewrite allowlists
+ *  must use listedSlugs, never the fetched subset, or a transient
+ *  metadata failure would 404 a live title. */
+export async function fetchTitlesDetailed() {
   const listing = await getJson(`${FILES}/`);
   if (!Array.isArray(listing)) throw new Error('Unexpected listing shape');
   const slugs = listing
@@ -52,7 +63,7 @@ export async function fetchTitles() {
       });
     } catch { /* skip title that fails to load */ }
   }
-  return titles;
+  return { titles, listedSlugs: slugs, complete: titles.length === slugs.length };
 }
 
 export const esc = (s) => String(s ?? '')
