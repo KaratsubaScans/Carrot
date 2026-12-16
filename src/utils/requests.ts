@@ -23,22 +23,25 @@ async function fetchJsonRaw(url: string): Promise<unknown> {
 }
 /* Promise cache (5 min TTL): dedupes concurrent + repeat metadata/chapter/
  * page-list fetches across Home/Manga/Reader. Caller aborts reject only
- * that caller's view; the shared request continues for other callers. */
+ * that caller's view; the shared request continues for other callers.
+ * Validation runs INSIDE the cached promise: a malformed payload rejects
+ * and is evicted, never cached for the TTL. */
 const CACHE_TTL = 5 * 60 * 1000;
 const cache = new Map<string, { promise: Promise<unknown>; expires: number }>();
 export function clearRequestCache(): void { cache.clear(); }
-async function fetchJson(url: string, signal?: AbortSignal): Promise<unknown> {
+async function fetchJson<T>(url: string, validate: (data: unknown) => T, signal?: AbortSignal): Promise<T> {
   let entry = cache.get(url);
   if (!entry || entry.expires <= Date.now()) {
-    const promise = fetchJsonRaw(url);
+    const promise = fetchJsonRaw(url).then(validate);
     entry = { promise, expires: Date.now() + CACHE_TTL };
     cache.set(url, entry);
     promise.catch(() => { if (cache.get(url) === entry) cache.delete(url); });
   }
-  if (!signal) return entry.promise;
+  const promise = entry.promise as Promise<T>;
+  if (!signal) return promise;
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
   return Promise.race([
-    entry.promise,
+    promise,
     new Promise<never>((_, reject) => signal.addEventListener('abort',
       () => reject(new DOMException('Aborted', 'AbortError')), { once: true })),
   ]);
@@ -46,8 +49,16 @@ async function fetchJson(url: string, signal?: AbortSignal): Promise<unknown> {
 interface AutoindexEntry { name: string; type: string }
 function entries(data: unknown): AutoindexEntry[] {
   if (!Array.isArray(data)) throw new Error('Unexpected response shape from files host');
-  return data.filter((e): e is AutoindexEntry =>
-    !!e && typeof e === 'object' && typeof (e as AutoindexEntry).name === 'string' && typeof (e as AutoindexEntry).type === 'string');
+  // Strict: every entry must be well-formed, else the payload is malformed
+  // (and, via fetchJson validation, never cached).
+  for (const e of data) {
+    if (!e || typeof e !== 'object' ||
+        typeof (e as AutoindexEntry).name !== 'string' || !(e as AutoindexEntry).name ||
+        typeof (e as AutoindexEntry).type !== 'string' || !(e as AutoindexEntry).type) {
+      throw new Error('Malformed listing entry from files host');
+    }
+  }
+  return data as AutoindexEntry[];
 }
 export const naturalCompare = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 export function chapterLabel(name: string, index: number): string {
@@ -56,23 +67,34 @@ export function chapterLabel(name: string, index: number): string {
 }
 const seg = encodeURIComponent;
 export async function getTitleNames(signal?: AbortSignal): Promise<string[]> {
-  const data = entries(await fetchJson(`${API_URL}/`, signal));
+  const data = await fetchJson(`${API_URL}/`, entries, signal);
   return data.filter((e) => e.type === 'directory' && isValidMangafile(e.name))
     .map((e) => e.name).sort(naturalCompare);
 }
 export async function getMetadata(mangafile: string, signal?: AbortSignal): Promise<Metadata> {
   if (!isValidMangafile(mangafile)) throw new HttpError(404, 'Unknown title');
-  const data = await fetchJson(`${API_URL}/${seg(mangafile)}/.metadata`, signal);
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Malformed metadata');
-  const m = data as Record<string, unknown>;
-  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined);
-  return {
-    title: str(m.title) || mangafile,
-    group: str(m.group), author: str(m.author), description: str(m.description),
-    cover_image: safeCoverUrl(str(m.cover_image)),
-    url: str(m.url), type: (str(m.type) || 'manga').toLowerCase(),
-    original: typeof m.original === 'boolean' ? m.original : undefined,
-  };
+  return fetchJson(`${API_URL}/${seg(mangafile)}/.metadata`, (data) => {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Malformed metadata');
+    const m = data as Record<string, unknown>;
+    // Known fields, when present, must be strings (original: boolean) —
+    // anything else is a malformed payload, not a placeholder title.
+    for (const k of ['title', 'group', 'author', 'description', 'cover_image', 'url', 'type']) {
+      if (m[k] !== undefined && m[k] !== null && typeof m[k] !== 'string') {
+        throw new Error(`Malformed metadata field: ${k}`);
+      }
+    }
+    if (m.original !== undefined && m.original !== null && typeof m.original !== 'boolean') {
+      throw new Error('Malformed metadata field: original');
+    }
+    const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+    return {
+      title: str(m.title) || mangafile,
+      group: str(m.group), author: str(m.author), description: str(m.description),
+      cover_image: safeCoverUrl(str(m.cover_image)),
+      url: str(m.url), type: (str(m.type) || 'manga').toLowerCase(),
+      original: typeof m.original === 'boolean' ? m.original : undefined,
+    };
+  }, signal);
 }
 /** Only same-files-host covers are trusted; anything else falls back to placeholder. */
 export function safeCoverUrl(url: string | undefined): string {
@@ -85,7 +107,7 @@ export function safeCoverUrl(url: string | undefined): string {
 }
 export async function getChapters(mangafile: string, signal?: AbortSignal): Promise<Chapter[]> {
   if (!isValidMangafile(mangafile)) throw new HttpError(404, 'Unknown title');
-  const data = entries(await fetchJson(`${API_URL}/${seg(mangafile)}/jpg`, signal));
+  const data = await fetchJson(`${API_URL}/${seg(mangafile)}/jpg`, entries, signal);
   return data.filter((e) => e.type === 'directory')
     .map((e) => e.name).sort(naturalCompare)
     .map((name, i) => ({ name, label: chapterLabel(name, i) }));
@@ -93,7 +115,7 @@ export async function getChapters(mangafile: string, signal?: AbortSignal): Prom
 const IMAGE_RE = /\.(jpe?g|png|webp|gif|avif)$/i;
 export async function getPages(mangafile: string, chapter: string, signal?: AbortSignal): Promise<Page[]> {
   if (!isValidMangafile(mangafile)) throw new HttpError(404, 'Unknown title');
-  const data = entries(await fetchJson(`${API_URL}/${seg(mangafile)}/jpg/${seg(chapter)}`, signal));
+  const data = await fetchJson(`${API_URL}/${seg(mangafile)}/jpg/${seg(chapter)}`, entries, signal);
   return data.filter((e) => e.type === 'file' && IMAGE_RE.test(e.name))
     .map((e) => e.name).sort(naturalCompare).map((name) => ({ name }));
 }

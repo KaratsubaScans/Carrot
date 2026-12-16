@@ -12,8 +12,8 @@ export default function App() {
   return (
     <HelmetProvider>
       <BrowserRouter>
-        <Layout>
-          <ErrorBoundary>
+        <ErrorBoundary>
+          <Layout>
             <Suspense fallback={(
               <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 pt-28" role="status" aria-label="Loading">
                 <div className="skeleton h-64" />
@@ -29,8 +29,8 @@ export default function App() {
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </Suspense>
-          </ErrorBoundary>
-        </Layout>
+          </Layout>
+        </ErrorBoundary>
       </BrowserRouter>
     </HelmetProvider>
   );

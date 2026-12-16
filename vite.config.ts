@@ -1,20 +1,47 @@
 import { defineConfig } from 'vite';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+function listFiles(dir: string, base = dir): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).flatMap((name) => {
+    const full = path.join(dir, name);
+    return statSync(full).isDirectory() ? listFiles(full, base) : [path.relative(base, full)];
+  }).sort();
+}
+
 export default defineConfig({
   plugins: [react(), {
-    // Stamp a unique build version into dist/sw.js so every deploy gets
-    // fresh SW caches (public/sw.js is the template).
+    // Stamp a content-derived version + the entry JS/CSS list into
+    // dist/sw.js (public/sw.js is the template). Content-derived: an
+    // unchanged rebuild produces a byte-identical SW (no spurious
+    // update/purge cycle), and any real change rotates the shell cache.
     name: 'stamp-sw-version',
     closeBundle() {
-      const sw = path.resolve(__dirname, 'dist/sw.js');
+      const dist = path.resolve(__dirname, 'dist');
+      const sw = path.join(dist, 'sw.js');
       if (!existsSync(sw)) return;
-      const version = `${new Date().toISOString().replace(/[^0-9]/g, '')}-${randomUUID().slice(0, 8)}`;
-      writeFileSync(sw, readFileSync(sw, 'utf8').split('__BUILD_VERSION__').join(version));
+      const indexHtml = existsSync(path.join(dist, 'index.html'))
+        ? readFileSync(path.join(dist, 'index.html'), 'utf8') : '';
+      // Entry assets referenced by index.html (script/link tags).
+      const entryAssets = [...new Set(
+        [...indexHtml.matchAll(/(?:src|href)="(\/assets\/[^"]+\.(?:js|css))"/g)].map((m) => m[1]),
+      )].sort();
+      const hash = createHash('sha256');
+      hash.update(indexHtml);
+      for (const rel of listFiles(dist)) {
+        if (rel === 'sw.js') continue;
+        hash.update(rel);
+        hash.update(readFileSync(path.join(dist, rel)));
+      }
+      const version = hash.digest('hex').slice(0, 16);
+      writeFileSync(sw, readFileSync(sw, 'utf8')
+        .split('__BUILD_VERSION__').join(version)
+        .split('__PRECACHE_ASSETS__').join(JSON.stringify(entryAssets)));
     },
   }],
   resolve: { alias: {

@@ -14,7 +14,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   // PUSH/REPLACE: start at top. POP (back/forward): leave scroll to the
   // browser's restoration — never yank the user to the top.
   useEffect(() => {
-    if (!isReader && navigationType !== 'POP') window.scrollTo(0, 0);
+    if (!isReader && navigationType !== 'POP') window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
   }, [pathname, isReader, navigationType]);
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -34,15 +34,31 @@ export default function Layout({ children }: { children: ReactNode }) {
     // PUSH: wait for the page's h1 (lazy chunk + data) before focusing,
     // up to a sane deadline, then fall back to <main>.
     let raf = 0;
+    let aborted = false;
     const deadline = Date.now() + 2000;
+    // Any user input aborts the hunt: never steal focus from someone
+    // already tabbing/clicking. Also only focus while focus is still on
+    // <body>/<main> (i.e. nobody has claimed it).
+    const abort = () => { aborted = true; cancelAnimationFrame(raf); };
+    window.addEventListener('keydown', abort, { once: true });
+    window.addEventListener('pointerdown', abort, { once: true });
+    const focusUnclaimed = () => {
+      const a = document.activeElement;
+      return !a || a === document.body || a === mainRef.current;
+    };
     const tryFocus = () => {
+      if (aborted || !focusUnclaimed()) return;
       const h1 = mainRef.current?.querySelector<HTMLElement>('h1');
       if (h1) { h1.setAttribute('tabindex', '-1'); h1.focus({ preventScroll: true }); return; }
       if (Date.now() < deadline) { raf = requestAnimationFrame(tryFocus); return; }
-      mainRef.current?.focus({ preventScroll: true });
+      if (focusUnclaimed()) mainRef.current?.focus({ preventScroll: true });
     };
     raf = requestAnimationFrame(tryFocus);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', abort);
+      window.removeEventListener('pointerdown', abort);
+    };
   }, [routeKey, navigationType]);
   return (
     <div className="flex min-h-dvh flex-col">

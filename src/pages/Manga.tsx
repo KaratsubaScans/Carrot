@@ -7,10 +7,11 @@ import { PLACEHOLDER_IMG } from 'config';
 import ErrorState from 'components/ErrorState';
 import Reveal from 'components/Reveal';
 import NotFound from './NotFound';
-import { loadProgress } from 'utils/storage';
+import { progressFraction, resolveProgress } from 'utils/storage';
+import useProgress from 'hooks/useProgress';
 
 type State = { status: 'loading' } | { status: 'notfound' } | { status: 'error' }
-  | { status: 'ready'; metadata: Metadata; chapters: Chapter[] };
+  | { status: 'ready'; metadata: Metadata; chapters: Chapter[]; degraded?: string };
 export default function Manga() {
   const { mangafile = '' } = useParams();
   const [state, setState] = useState<State>({ status: 'loading' });
@@ -20,6 +21,7 @@ export default function Manga() {
   const [showFullDesc, setShowFullDesc] = useState(false);
   const [jumpError, setJumpError] = useState('');
   const navigate = useNavigate();
+  const progressMap = useProgress();
   // Remove prerendered JSON-LD once mounted; Helmet emits the live copy.
   useEffect(() => { document.getElementById('ld-comicseries')?.remove(); }, []);
   useEffect(() => {
@@ -27,13 +29,32 @@ export default function Manga() {
     const ctrl = new AbortController();
     setState({ status: 'loading' });
     (async () => {
-      try {
-        const [metadata, chapters] = await Promise.all([getMetadata(mangafile, ctrl.signal), getChapters(mangafile, ctrl.signal)]);
-        if (!ctrl.signal.aborted) setState({ status: 'ready', metadata, chapters });
-      } catch (err) {
-        if (ctrl.signal.aborted) return;
-        setState(err instanceof HttpError && err.status === 404 ? { status: 'notfound' } : { status: 'error' });
+      // Metadata and chapters fail independently: metadata-404 with
+      // chapters present renders a placeholder title; chapters-404 with
+      // metadata present renders the title with a no-chapters state.
+      // NotFound only when both are missing.
+      const [meta, chaps] = await Promise.allSettled([
+        getMetadata(mangafile, ctrl.signal), getChapters(mangafile, ctrl.signal),
+      ]);
+      if (ctrl.signal.aborted) return;
+      const is404 = (r: PromiseSettledResult<unknown>) =>
+        r.status === 'rejected' && r.reason instanceof HttpError && r.reason.status === 404;
+      if (meta.status === 'rejected' && chaps.status === 'rejected') {
+        setState(is404(meta) && is404(chaps) ? { status: 'notfound' } : { status: 'error' });
+        return;
       }
+      const metadata: Metadata = meta.status === 'fulfilled' ? meta.value : {
+        title: mangafile.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+        cover_image: PLACEHOLDER_IMG, type: 'manga',
+        description: 'Details for this title could not be loaded.',
+      };
+      const chapters = chaps.status === 'fulfilled' ? chaps.value : [];
+      const degraded = meta.status === 'rejected'
+        ? 'Title details could not be loaded — showing a placeholder.'
+        : chaps.status === 'rejected'
+          ? 'The chapter list could not be loaded.'
+          : undefined;
+      setState({ status: 'ready', metadata, chapters, degraded });
     })();
     return () => ctrl.abort();
   }, [mangafile, attempt]);
@@ -41,23 +62,33 @@ export default function Manga() {
     ? state.chapters.map((c, i) => ({ ...c, index: i })).sort((a, b) => desc ? b.index - a.index : a.index - b.index)
     : [], [state, desc]);
   if (state.status === 'notfound') return <NotFound />;
-  if (state.status === 'error') return <ErrorState message="Could not load this title. The files server may be unreachable." onRetry={() => { clearRequestCache(); setAttempt((a) => a + 1); }} />;
-  const rawProgress = loadProgress()[mangafile];
+  if (state.status === 'error') return (
+    <>
+      <Helmet>
+        <title>Manga | KaratsubaScans</title>
+        <link rel="canonical" href={`https://karatsubascans.com/manga/${mangafile}/`} />
+        <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+      </Helmet>
+      <ErrorState message="Could not load this title. The files server may be unreachable." onRetry={() => { clearRequestCache(); setAttempt((a) => a + 1); }} />
+    </>
+  );
+  const rawProgress = progressMap[mangafile];
   const cover = state.status === 'ready' ? (state.metadata.cover_image || PLACEHOLDER_IMG) : PLACEHOLDER_IMG;
   const total = state.status === 'ready' ? state.chapters.length : 0;
   // Clamp saved progress to the chapters that exist now.
-  const progress = rawProgress && total > 0
-    ? { ...rawProgress, chapter: Math.min(rawProgress.chapter, total - 1) } : undefined;
-  const pct = progress && total ? Math.min(100, Math.round(((progress.chapter + 1) / total) * 100)) : 0;
+  const progress = state.status === 'ready'
+    ? resolveProgress(rawProgress, state.chapters) : undefined;
+  const pct = progress && total ? Math.round(progressFraction(progress, total) * 100) : 0;
   const jumpIdx = state.status === 'ready' && jump
     ? state.chapters.findIndex((c) => Number(c.label) === Number(jump)) : -1;
   return (
     <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 text-textOnBackground">
       <Helmet>
         <title>{state.status === 'ready' ? `Read ${state.metadata.title} online | KaratsubaScans` : 'Manga | KaratsubaScans'}</title>
+        <link rel="canonical" href={`https://karatsubascans.com/manga/${mangafile}/`} />
+        <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
         {state.status === 'ready' && <>
           <meta name="description" content={(state.metadata.description || `Read ${state.metadata.title} chapters online free at KaratsubaScans.`).replace(/\s+/g, ' ').slice(0, 155)} />
-          <link rel="canonical" href={`https://karatsubascans.com/manga/${mangafile}/`} />
           <meta property="og:type" content="book" />
           <meta property="og:title" content={`Read ${state.metadata.title} online | KaratsubaScans`} />
           <meta property="og:url" content={`https://karatsubascans.com/manga/${mangafile}/`} />
@@ -66,7 +97,6 @@ export default function Manga() {
           <meta property="og:site_name" content="KaratsubaScans" />
           <meta property="og:locale" content="en_US" />
           <meta property="og:description" content={(state.metadata.description || `Read ${state.metadata.title} chapters online free at KaratsubaScans.`).replace(/\s+/g, ' ').slice(0, 155)} />
-          <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
           <meta name="twitter:card" content="summary_large_image" />
           <meta name="twitter:description" content={(state.metadata.description || `Read ${state.metadata.title} chapters online free at KaratsubaScans.`).replace(/\s+/g, ' ').slice(0, 155)} />
           <meta name="twitter:image:alt" content={`${state.metadata.title} cover`} />
@@ -95,6 +125,14 @@ export default function Manga() {
         </div>
       ) : (
         <>
+          {state.degraded && (
+            <div role="alert" className="panel-surface mt-3 flex flex-wrap items-center gap-3 rounded-card bg-panelBackgroundColour px-4 py-2"
+              style={{ border: '1px solid var(--hairline)' }}>
+              <p className="regular text-sm">{state.degraded}</p>
+              <button type="button" className="btn ml-auto"
+                onClick={() => { clearRequestCache(); setAttempt((a) => a + 1); }}>Retry</button>
+            </div>
+          )}
           {/* Hero with blurred cover backdrop */}
           <section className="panel-surface relative mt-2 overflow-hidden rounded-cardlg" style={{ boxShadow: 'var(--shadow-lg)' }}>
             <img src={cover} alt="" aria-hidden="true" referrerPolicy="no-referrer"
@@ -190,7 +228,7 @@ export default function Manga() {
                     <span aria-hidden="true" className="flex h-9 min-w-9 flex-none items-center justify-center rounded-full px-1 text-xs font-extrabold"
                       style={current
                         ? { background: 'var(--accent)', color: 'var(--accent-ink)' }
-                        : { background: 'color-mix(in srgb, var(--textOnPanel) 10%, transparent)' }}>
+                        : { background: 'var(--textOnPanel)', color: 'var(--panelBackgroundColour)' }}>
                       {read ? '✓' : c.label}
                     </span>
                     <span className="min-w-0">

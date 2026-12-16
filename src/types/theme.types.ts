@@ -227,4 +227,10 @@ const colourThemes: Themes = {
   }
 }
 
+/** Own-property theme check: 'constructor'/'__proto__' etc. from storage
+ *  must never resolve through the prototype chain. */
+export function hasTheme(name: unknown): name is string {
+  return typeof name === 'string' && Object.prototype.hasOwnProperty.call(colourThemes, name);
+}
+
 export default colourThemes;

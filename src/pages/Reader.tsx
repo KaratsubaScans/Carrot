@@ -7,7 +7,7 @@ import NotFound from './NotFound';
 import 'pages/Reader.css';
 import { ReaderSettings, KeyBindings, ReaderMode, ImageSizing, Page, Chapter, Metadata, StorageKey } from 'types/reader.types';
 import { getPages, getChapters, getMetadata, pageImageUrl, HttpError, isValidMangafile, clearRequestCache } from 'utils/requests';
-import { loadProgress, loadSettings, loadKeyBindings, safeSet, saveProgress } from 'utils/storage';
+import { loadProgress, loadSettings, loadKeyBindings, resolveProgress, safeSet, saveProgress } from 'utils/storage';
 import useTheme from 'hooks/useTheme';
 
 type LoadState = { status: 'loading' } | { status: 'notfound' } | { status: 'error' }
@@ -97,6 +97,9 @@ export default function Reader() {
   const menuOpenedAt = useRef(0);
   const pageRef = useRef(0);
   const navTimer = useRef<number | undefined>(undefined);
+  const settleQuietTimer = useRef<number | undefined>(undefined);
+  const settleMaxTimer = useRef<number | undefined>(undefined);
+  const programmaticScrollUntil = useRef(0);
   const navToken = useRef(0);
   const startPage = useRef(0);
   const userModeChange = useRef(false);
@@ -114,12 +117,18 @@ export default function Reader() {
   const mode = isManga ? settings.readerMode : ReaderMode.longStrip;
   const sizing = isManga ? settings.imageSizing : ImageSizing.original;
 
+  const pageInvalid = !Number.isInteger(pageParam) || pageParam < 1;
   useEffect(() => {
-    if (!isValidMangafile(mangafile) || chapterIndex < 0 || !Number.isInteger(pageParam) || pageParam < 1) {
+    if (!isValidMangafile(mangafile) || chapterIndex < 0 || pageInvalid) {
+      // Clear any ready state so Back to a valid page re-runs this effect
+      // (pageInvalid flips) and recovers instead of sticking on 404.
+      positioned.current = false; settled.current = false; setIsSettled(false);
       setLoad({ status: 'notfound' }); return;
     }
     const ctrl = new AbortController();
     window.clearTimeout(navTimer.current);
+    window.clearTimeout(settleQuietTimer.current);
+    window.clearTimeout(settleMaxTimer.current);
     navToken.current += 1;
     positioned.current = false; settled.current = false; setIsSettled(false); moved.current = false;
     userScrolled.current = false; loadedSet.current = new Set();
@@ -147,67 +156,130 @@ export default function Reader() {
     return () => ctrl.abort();
     // pageParam intentionally excluded: page-only changes sync below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mangafile, chapterIndex, attempt]);
+  }, [mangafile, chapterIndex, attempt, pageInvalid]);
 
   const scrollToPage = useCallback((index: number, behavior: ScrollBehavior = 'auto') => {
+    // Scroll events caused by this call must not count as user scrolls
+    // for settle purposes.
+    programmaticScrollUntil.current = Date.now() + (behavior === 'smooth' ? 900 : 250);
     pageRefs.current[index]?.scrollIntoView({ block: 'start', behavior });
   }, []);
 
-  /* Deep-link positioning: keep the spy quiet and re-scroll as images above
-   * the target load (layout shift), until settled or the user scrolls. */
+  const clearSettleTimers = useCallback(() => {
+    window.clearTimeout(settleQuietTimer.current);
+    window.clearTimeout(settleMaxTimer.current);
+  }, []);
+  /* Explicit navigation wins over deep-link settling: cancel the settle
+   * timers and mark settled (callers set their own spy-quiet window for
+   * the scroll they are about to do). */
+  const cancelSettle = useCallback(() => {
+    clearSettleTimers();
+    if (!settled.current) { settled.current = true; setIsSettled(true); }
+  }, [clearSettleTimers]);
+  /* A pending debounced syncPage navigate must never overwrite an
+   * explicit navigation that happened after it was scheduled. */
+  const invalidateSync = useCallback(() => {
+    window.clearTimeout(navTimer.current);
+    navToken.current += 1;
+  }, []);
+
+  /* Deep-link positioning with an attainable settle: we do NOT wait for
+   * every page above the target (lazy images may never load). Settle
+   * when the target page itself has loaded + a short quiet period, when
+   * the user scrolls (any scroll: wheel/touch/scrollbar/keyboard, via
+   * the scroll event), or after ~2.5s at the latest. */
+  const settleNow = useCallback((opts: { recompute?: boolean } = {}) => {
+    if (settled.current) return;
+    settled.current = true; setIsSettled(true);
+    clearSettleTimers();
+    spyQuietUntil.current = 0;
+    if (opts.recompute) {
+      // Recompute the current page from the actual scroll position.
+      const mid = window.innerHeight / 2;
+      let current = -1;
+      pageRefs.current.forEach((el, i) => {
+        if (el && el.getBoundingClientRect().top <= mid) current = i;
+      });
+      if (current >= 0 && current !== pageRef.current) {
+        pageRef.current = current;
+        moved.current = current !== startPage.current;
+        setPage(current);
+        navigate(`/read/${mangafile}/${chapterIndex + 1}/${current + 1}`, { replace: true });
+      }
+    }
+  }, [clearSettleTimers, mangafile, chapterIndex, navigate]);
+
   useEffect(() => {
     if (!ready || positioned.current) return;
     positioned.current = true;
-    const settleNow = () => { settled.current = true; setIsSettled(true); spyQuietUntil.current = 0; };
     if (ready.pages.length === 0) { settleNow(); return; } // zero-page: immediate
-    spyQuietUntil.current = Date.now() + 10500;
+    spyQuietUntil.current = Date.now() + 2600;
+    programmaticScrollUntil.current = Date.now() + 300; // ignore restoration scroll
     const t = window.setTimeout(() => scrollToPage(pageRef.current), 50);
-    // Re-arm while images above the target are still loading (layout is
-    // still shifting); hard cap 10s so a hung image can't block forever.
-    const started = Date.now();
-    let timer = 0;
-    const check = () => {
-      const target = pageRef.current;
-      const aboveLoaded = target === 0 ||
-        Array.from({ length: target }, (_, i) => i).every((i) => loadedSet.current.has(i));
-      if (aboveLoaded || Date.now() - started > 10000) {
-        settleNow();
-        if (!userScrolled.current) scrollToPage(target);
-        return;
-      }
-      timer = window.setTimeout(check, 500);
-    };
-    timer = window.setTimeout(check, 500);
-    return () => { window.clearTimeout(t); window.clearTimeout(timer); };
+    settleMaxTimer.current = window.setTimeout(() => {
+      if (!userScrolled.current) scrollToPage(pageRef.current);
+      settleNow({ recompute: userScrolled.current });
+    }, 2500);
+    if (loadedSet.current.has(pageRef.current)) {
+      settleQuietTimer.current = window.setTimeout(() => settleNow(), 350);
+    }
+    return () => { window.clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
+  /* User scroll settles immediately (scrollbar drags and keyboard
+   * scrolling produce no wheel/touchmove, hence the scroll event;
+   * programmatic scrolls are excluded by timestamp). */
+  useEffect(() => {
+    if (!ready) return;
+    const onScroll = () => {
+      if (settled.current || Date.now() < programmaticScrollUntil.current) return;
+      userScrolled.current = true;
+      settleNow({ recompute: true });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [ready, settleNow]);
+
+  const scheduleQuietSettle = useCallback(() => {
+    window.clearTimeout(settleQuietTimer.current);
+    settleQuietTimer.current = window.setTimeout(() => {
+      if (!userScrolled.current) scrollToPage(pageRef.current);
+      settleNow({ recompute: userScrolled.current });
+    }, 350);
+  }, [scrollToPage, settleNow]);
   const onPageFailed = useCallback((index: number) => {
     loadedSet.current.add(index); // resolved for settle purposes
-  }, []);
+    if (!settled.current && index === pageRef.current) scheduleQuietSettle();
+  }, [scheduleQuietSettle]);
   const onPageLoaded = useCallback((index: number, ratio: number) => {
     loadedSet.current.add(index);
     if (index === 0) setFirstRatio((r) => (Math.abs(r - ratio) > 0.01 ? ratio : r));
-    if (!settled.current && !userScrolled.current && index < pageRef.current) {
-      scrollToPage(pageRef.current);
+    if (settled.current) return;
+    if (index === pageRef.current) {
+      // Target loaded: settle after a short quiet period (reset by
+      // further loads above that shift layout).
+      scheduleQuietSettle();
+    } else if (index < pageRef.current && !userScrolled.current) {
+      scrollToPage(pageRef.current); // keep target aligned while waiting
+      if (loadedSet.current.has(pageRef.current)) scheduleQuietSettle();
     }
-    const target = pageRef.current;
-    if (!settled.current && target > 0 &&
-        Array.from({ length: target }, (_, i) => i).every((i) => loadedSet.current.has(i))) {
-      settled.current = true; setIsSettled(true); spyQuietUntil.current = 0;
-      if (!userScrolled.current) scrollToPage(target);
-    }
-  }, [scrollToPage]);
+  }, [scrollToPage, scheduleQuietSettle]);
 
   /* Progress: never save before settling, and opening a chapter must not
    * regress saved progress — only forward movement, or any movement the
    * user actually made. */
   useEffect(() => {
     if (!ready || !isSettled) return;
-    const existing = loadProgress()[mangafile];
+    const existing = resolveProgress(loadProgress()[mangafile], ready.chapters);
     const forward = !existing || chapterIndex > existing.chapter ||
       (chapterIndex === existing.chapter && page >= existing.page);
-    if (forward || moved.current) saveProgress(mangafile, chapterIndex, page);
+    if (forward || moved.current) {
+      saveProgress(mangafile, chapterIndex, page, {
+        chapterName: ready.chapters[chapterIndex]?.name,
+        pages: ready.pages.length,
+      });
+    }
   }, [ready, mangafile, chapterIndex, page, isSettled]);
 
   const announcePage = useCallback((index: number, total: number, chapterLabel?: string) => {
@@ -256,7 +328,7 @@ export default function Reader() {
   useEffect(() => {
     if (!ready || mode !== ReaderMode.longStrip) return;
     const io = new IntersectionObserver((entries) => {
-      if (!positioned.current || Date.now() < spyQuietUntil.current) return;
+      if (!positioned.current || !settled.current || Date.now() < spyQuietUntil.current) return;
       for (const e of entries) {
         if (e.isIntersecting) syncPage(Number((e.target as HTMLElement).dataset.pageIndex));
       }
@@ -310,23 +382,28 @@ export default function Reader() {
     userModeChange.current = false;
     if (!ready) return;
     spyQuietUntil.current = Date.now() + 800;
+    clearSettleTimers();
     settled.current = true; setIsSettled(true);
     const t = window.setTimeout(() => {
       if (mode === ReaderMode.longStrip) scrollToPage(pageRef.current);
       else window.scrollTo({ top: 0, behavior: 'auto' });
     }, 60);
     return () => window.clearTimeout(t);
-  }, [mode, ready, scrollToPage]);
+  }, [mode, ready, scrollToPage, clearSettleTimers]);
 
   /* Page-only URL change while mounted (back/forward, pasted link). */
   useEffect(() => {
-    if (!ready || !isSettled) return;
+    // Not gated on isSettled: an explicit page URL change pre-settle is
+    // explicit navigation and must win over deep-link positioning.
+    if (!ready) return;
     if (!Number.isInteger(pageParam) || pageParam < 1) return;
     const target = Math.min(pageParam - 1, Math.max(ready.pages.length - 1, 0));
     if (pageParam !== target + 1) {
       navigate(`/read/${mangafile}/${chapterIndex + 1}/${target + 1}`, { replace: true });
     }
     if (target !== pageRef.current) {
+      invalidateSync();
+      cancelSettle();
       pageRef.current = target;
       startPage.current = target;
       moved.current = false;
@@ -338,14 +415,18 @@ export default function Reader() {
         window.scrollTo({ top: 0, behavior: 'auto' });
       }
     }
-  }, [pageParam, ready, isSettled, mode, scrollToPage, navigate, mangafile, chapterIndex]);
+  }, [pageParam, ready, isSettled, mode, scrollToPage, navigate, mangafile, chapterIndex, invalidateSync, cancelSettle]);
 
   const goChapter = useCallback((index: number, targetPage = 1) => {
+    invalidateSync();
+    cancelSettle();
     navigate(`/read/${mangafile}/${index + 1}/${targetPage}`);
-  }, [mangafile, navigate]);
+  }, [mangafile, navigate, invalidateSync, cancelSettle]);
 
   const updatePage = useCallback((next: number, scroll = true) => {
     if (!ready || next < 0 || next >= ready.pages.length) return;
+    invalidateSync();
+    cancelSettle();
     moved.current = next !== startPage.current;
     pageRef.current = next;
     setPage(next);
@@ -357,7 +438,7 @@ export default function Reader() {
     } else if (scroll) {
       window.scrollTo({ top: 0, behavior: 'auto' }); // single-page turn: top
     }
-  }, [ready, mangafile, chapterIndex, navigate, mode, scrollToPage, announcePage]);
+  }, [ready, mangafile, chapterIndex, navigate, mode, scrollToPage, announcePage, invalidateSync, cancelSettle]);
 
   const nextChapter = useCallback(() => {
     if (ready && chapterIndex + 1 < ready.chapters.length) goChapter(chapterIndex + 1, 1);
@@ -384,12 +465,13 @@ export default function Reader() {
     if (ready.pages.length === 0) { if (settings.autoLoadChapter) nextChapter(); return; }
     if (page + 1 < ready.pages.length) {
       if (mode === ReaderMode.longStrip && clicked) {
+        cancelSettle();
         spyQuietUntil.current = Date.now() + 800;
         scrollToPage(page + 1, scrollBehavior());
         syncPage(page + 1);
       } else updatePage(page + 1);
     } else if (settings.autoLoadChapter) nextChapter();
-  }, [ready, page, mode, settings.autoLoadChapter, updatePage, nextChapter, scrollToPage, syncPage]);
+  }, [ready, page, mode, settings.autoLoadChapter, updatePage, nextChapter, scrollToPage, syncPage, cancelSettle]);
 
   const previousPage = useCallback((clicked = false) => {
     setDir(-1);
@@ -397,12 +479,13 @@ export default function Reader() {
     if (ready.pages.length === 0) { if (settings.autoLoadChapter) void previousChapter(true); return; }
     if (page > 0) {
       if (mode === ReaderMode.longStrip && clicked) {
+        cancelSettle();
         spyQuietUntil.current = Date.now() + 800;
         scrollToPage(page - 1, scrollBehavior());
         syncPage(page - 1);
       } else updatePage(page - 1);
     } else if (settings.autoLoadChapter) void previousChapter(true);
-  }, [ready, page, mode, settings.autoLoadChapter, updatePage, previousChapter, scrollToPage, syncPage]);
+  }, [ready, page, mode, settings.autoLoadChapter, updatePage, previousChapter, scrollToPage, syncPage, cancelSettle]);
 
   /* Preload neighbours (single-page) + next chapter near the end. */
   useEffect(() => {
@@ -457,6 +540,8 @@ export default function Reader() {
   useEffect(() => () => {
     window.clearTimeout(navTimer.current);
     window.clearTimeout(announceTimer.current);
+    window.clearTimeout(settleQuietTimer.current);
+    window.clearTimeout(settleMaxTimer.current);
   }, []);
   const registerRef = useCallback((i: number, el: HTMLDivElement | null) => {
     pageRefs.current[i] = el;

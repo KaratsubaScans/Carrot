@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { StorageKey } from 'types/reader.types';
-import colourThemes from 'types/theme.types';
+import colourThemes, { hasTheme } from 'types/theme.types';
 import { safeGet, safeSet } from 'utils/storage';
 
 type Rgb = [number, number, number];
@@ -19,7 +19,7 @@ export function blendHex(a: string, b: string, t: number): string {
  * Kept here so the contrast test can verify text tokens against the
  * actual composited surfaces, not just flat background/panel. */
 export const COMPOSITES = {
-  glassPanel: 0.97,        // --glass: panel 97% over whatever is behind
+  glassPanel: 1,           // --glass: solid panel (97% could not reach AA over both black and white in mid-grey themes)
   heroAccent: 0.03,        // home hero: accent 3% into panel
   chipAccent: 0,        // .chip: solid panel (accent border only)
   mangaHeroPanel: 0.95,    // manga hero gradient floor: panel >=95% over cover
@@ -27,6 +27,12 @@ export const COMPOSITES = {
   bodyPanelTint: 0.12,     // body radial: panel 12% over background
   optionFocusText: 0,   // theme option focus: outline only, bg stays solid panel
 } as const;
+
+/* Two-tone focus ring (index.css): black outline + white halo. No single
+ * colour reaches 3:1 against bg + panel + accent in every theme, but
+ * black/white adjacency guarantees at least one tone contrasts strongly
+ * with any surface (max contrast vs black/white is always >= ~4.58). */
+export const FOCUS_RING = { dark: '#000000', light: '#ffffff' } as const;
 
 function luminance(hex: string): number {
   const rgb = parseHex(hex).map((v) => v / 255)
@@ -88,7 +94,7 @@ export interface ThemeTokens {
  *  for the panel and secondaryText for the background (or vice versa), so
  *  per surface we start from whichever candidate already contrasts better. */
 export function themeTokens(name: string): ThemeTokens {
-  const c = colourThemes[name] || colourThemes['Light'];
+  const c = hasTheme(name) ? colourThemes[name] : colourThemes['Light'];
   const pick = (surface: string) =>
     contrast(c.primaryText, surface) >= contrast(c.secondaryText, surface) ? c.primaryText : c.secondaryText;
   // Composite surfaces text actually sits on (mirrors CSS mixes).
@@ -97,6 +103,8 @@ export function themeTokens(name: string): ThemeTokens {
   const panelSurfaces = [
     c.panelBackground,
     blendHex(c.background, c.panelBackground, COMPOSITES.glassPanel), // glass sits over bg; reader menu/toggle are solid panel
+    blendHex('#000000', c.panelBackground, COMPOSITES.glassPanel), // glass over black page/cover
+    blendHex('#ffffff', c.panelBackground, COMPOSITES.glassPanel), // glass over white page/cover
     hero,
     blendHex(c.panelBackground, ACCENT, COMPOSITES.chipAccent),
     blendHex(hero, ACCENT, COMPOSITES.chipAccent),
@@ -169,11 +177,11 @@ export function applyTheme(name: string): void {
  * synced across tabs via the storage event. */
 let currentTheme: string = (() => {
   const saved = safeGet(StorageKey.carrotTheme);
-  if (saved && colourThemes[saved]) return saved;
+  if (hasTheme(saved)) return saved;
   // Legacy migration: theme used to live only inside carrotSettings.
   try {
     const legacy = JSON.parse(safeGet(StorageKey.carrotSettings) || '{}') as { colourTheme?: unknown };
-    if (typeof legacy.colourTheme === 'string' && colourThemes[legacy.colourTheme]) {
+    if (hasTheme(legacy.colourTheme)) {
       safeSet(StorageKey.carrotTheme, legacy.colourTheme);
       return legacy.colourTheme;
     }
@@ -182,7 +190,7 @@ let currentTheme: string = (() => {
 })();
 const listeners = new Set<(name: string) => void>();
 function setThemeGlobal(name: string) {
-  if (!colourThemes[name] || name === currentTheme) { if (colourThemes[name]) applyTheme(name); return; }
+  if (!hasTheme(name) || name === currentTheme) { if (hasTheme(name)) applyTheme(name); return; }
   currentTheme = name;
   safeSet(StorageKey.carrotTheme, name);
   applyTheme(name);
@@ -190,7 +198,7 @@ function setThemeGlobal(name: string) {
 }
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
-    if (e.key === StorageKey.carrotTheme && e.newValue && colourThemes[e.newValue] && e.newValue !== currentTheme) {
+    if (e.key === StorageKey.carrotTheme && hasTheme(e.newValue) && e.newValue !== currentTheme) {
       currentTheme = e.newValue;
       applyTheme(currentTheme);
       listeners.forEach((fn) => fn(currentTheme));

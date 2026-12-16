@@ -6,4 +6,11 @@ export enum StorageKey { carrotSettings = 'carrotSettings', carrotTheme = 'carro
 export interface Page { name: string }
 export interface Chapter { name: string; label: string }
 export interface Metadata { title: string; group?: string; author?: string; description?: string; cover_image?: string; url?: string; type?: string; original?: boolean; }
-export interface Progress { chapter: number; page: number; updatedAt: number }
+export interface Progress {
+  chapter: number; page: number; updatedAt: number;
+  /** Chapter directory name at save time: re-anchors the index if
+   *  chapters are inserted/renumbered later. */
+  chapterName?: string;
+  /** Pages in that chapter at save time (for accurate % read). */
+  pages?: number;
+}

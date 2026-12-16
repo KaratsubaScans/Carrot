@@ -6,11 +6,12 @@ import Reveal from 'components/Reveal';
 import { Title } from 'types/home.types';
 import { getTitleNames, getMetadata, getChapters, clearRequestCache } from 'utils/requests';
 import { PLACEHOLDER_IMG } from 'config';
-import { loadProgress } from 'utils/storage';
+import { progressFraction, resolveProgress } from 'utils/storage';
+import useProgress from 'hooks/useProgress';
 import Logo from 'assets/logo/logo.svg';
 
-type Card = Title & { chapters: number; latest: string; labels: string[] };
-type State = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; groups: [string, Card[]][] };
+type Card = Title & { chapters: number; latest: string; labels: string[]; names: string[]; degraded?: boolean };
+type State = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; groups: [string, Card[]][]; degraded: number };
 type Sort = 'title' | 'recent' | 'chapters';
 
 export default function Home() {
@@ -18,40 +19,58 @@ export default function Home() {
   const [attempt, setAttempt] = useState(0);
   const [sort, setSort] = useState<Sort>('title');
   const [query, setQuery] = useState('');
-  const progress = useMemo(() => loadProgress(), []);
+  const progress = useProgress();
   const load = useCallback(async (signal: AbortSignal) => {
     setState({ status: 'loading' });
     try {
       const names = await getTitleNames(signal);
-      const results = await Promise.allSettled(names.map(async (name) => {
-        const chs = await getChapters(name, signal).catch(() => []);
-        try {
-          const m = await getMetadata(name, signal);
+      const results = await Promise.all(names.map(async (name) => {
+        const [meta, chaps] = await Promise.allSettled([
+          getMetadata(name, signal), getChapters(name, signal),
+        ]);
+        const chs = chaps.status === 'fulfilled' ? chaps.value : [];
+        const base = {
+          mangafile: name, chapters: chs.length,
+          latest: chs.length ? chs[chs.length - 1].label : '',
+          labels: chs.map((c) => c.label), names: chs.map((c) => c.name),
+        };
+        if (meta.status === 'fulfilled') {
           return {
-            title: m.title, image: m.cover_image || PLACEHOLDER_IMG, group: m.group || 'Other',
-            mangafile: name, chapters: chs.length, latest: chs.length ? chs[chs.length - 1].label : '', labels: chs.map((c) => c.label),
-          } as Card;
-        } catch {
-          // Metadata failure: keep a placeholder card so the title stays reachable.
-          return {
-            title: name.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-            image: PLACEHOLDER_IMG, group: 'Other', mangafile: name,
-            chapters: chs.length, latest: chs.length ? chs[chs.length - 1].label : '', labels: chs.map((c) => c.label),
-          } as Card;
+            card: {
+              ...base, title: meta.value.title,
+              image: meta.value.cover_image || PLACEHOLDER_IMG,
+              group: meta.value.group || 'Other',
+              degraded: chaps.status === 'rejected',
+            } as Card,
+            metaOk: true, chapOk: chaps.status === 'fulfilled',
+          };
         }
+        // Metadata failure: placeholder card (marked degraded) so the
+        // title stays reachable — but only while some titles succeed.
+        return {
+          card: {
+            ...base,
+            title: name.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+            image: PLACEHOLDER_IMG, group: 'Other', degraded: true,
+          } as Card,
+          metaOk: false, chapOk: chaps.status === 'fulfilled',
+        };
       }));
-      if (names.length && results.every((r) => r.status === 'rejected')) {
+      // All-fail is an error state, not a library of placeholders: if no
+      // title produced metadata AND no chapter listing loaded, the files
+      // server is effectively down.
+      if (names.length && results.every((r) => !r.metaOk && !r.chapOk)) {
         throw new Error('all titles failed to load');
       }
       const byGroup = new Map<string, Card[]>();
       for (const r of results) {
-        if (r.status !== 'fulfilled') continue;
-        const arr = byGroup.get(r.value.group) || [];
-        arr.push(r.value); byGroup.set(r.value.group, arr);
+        const arr = byGroup.get(r.card.group) || [];
+        arr.push(r.card); byGroup.set(r.card.group, arr);
       }
+      const degraded = results.filter((r) => r.card.degraded).length;
       const groups = [...byGroup.entries()]
         .sort((a, b) => (a[0] === 'Other' ? 1 : b[0] === 'Other' ? -1 : a[0].localeCompare(b[0]))) as [string, Card[]][];
-      if (!signal.aborted) setState({ status: 'ready', groups });
+      if (!signal.aborted) setState({ status: 'ready', groups, degraded });
     } catch {
       if (!signal.aborted) setState({ status: 'error', message: 'Could not load the title list. The files server may be unreachable.' });
     }
@@ -68,15 +87,24 @@ export default function Home() {
       sort === 'chapters' ? b.chapters - a.chapters
       : sort === 'recent' ? (progress[b.mangafile]?.updatedAt || 0) - (progress[a.mangafile]?.updatedAt || 0)
       : a.title.localeCompare(b.title);
-    const q = query.trim().toLowerCase();
+    const norm = (v: string) => v.toLowerCase().normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '').replace(/['’‘`´]/g, '');
+    const q = norm(query.trim());
     return state.groups
-      .map(([g, ts]) => [g, ts.filter((t) => !q || t.title.toLowerCase().includes(q)).sort(by)] as [string, Card[]])
+      .map(([g, ts]) => [g, ts.filter((t) => !q || norm(t.title).includes(q) || norm(t.mangafile.replace(/[_-]+/g, ' ')).includes(q)).sort(by)] as [string, Card[]])
       .filter(([, ts]) => ts.length > 0);
   }, [state, sort, progress, query]);
 
   if (state.status === 'error') return <ErrorState message={state.message} onRetry={() => { clearRequestCache(); setAttempt((a) => a + 1); }} />;
   const total = state.status === 'ready' ? state.groups.reduce((n, [, ts]) => n + ts.length, 0) : 0;
-  const reading = Object.keys(progress).length;
+  const reading = state.status === 'ready'
+    ? state.groups.flatMap(([, ts]) => ts).filter((t) => {
+        const p = resolveProgress(progress[t.mangafile], t.names.map((name) => ({ name })));
+        if (!p || t.chapters === 0) return false;
+        const finished = p.chapter >= t.chapters - 1 && !!p.pages && p.page >= p.pages - 1;
+        return !finished;
+      }).length
+    : 0;
   const totalChapters = state.status === 'ready' ? state.groups.reduce((n, [, ts]) => n + ts.reduce((m, t) => m + t.chapters, 0), 0) : 0;
   return (
     <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 text-textOnBackground">
@@ -135,6 +163,16 @@ export default function Home() {
         </div>
       </div>
 
+      {state.status === 'ready' && state.degraded > 0 && (
+        <div role="alert" className="panel-surface mt-3 flex flex-wrap items-center gap-3 rounded-card bg-panelBackgroundColour px-4 py-2"
+          style={{ border: '1px solid var(--hairline)' }}>
+          <p className="regular text-sm">
+            {state.degraded} title{state.degraded === 1 ? '' : 's'} could not be fully loaded — showing placeholders.
+          </p>
+          <button type="button" className="btn ml-auto"
+            onClick={() => { clearRequestCache(); setAttempt((a) => a + 1); }}>Retry</button>
+        </div>
+      )}
       <p role="status" aria-live="polite" className="sr-only">
         {state.status === 'ready' ? `${groups.reduce((n, [, ts]) => n + ts.length, 0)} titles shown${query ? ` matching “${query}”` : ''}` : ''}
       </p>
@@ -162,11 +200,9 @@ export default function Home() {
             </Reveal>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5 py-4">
               {titles.map((item, i) => {
-                const rawP = progress[item.mangafile];
-                // Clamp saved progress to the chapters that exist now.
-                const p = rawP && item.chapters > 0
-                  ? { ...rawP, chapter: Math.min(rawP.chapter, item.chapters - 1) } : undefined;
-                const pct = p && item.chapters ? Math.min(100, Math.round(((p.chapter + 1) / item.chapters) * 100)) : 0;
+                // Re-anchor by chapter name, clamp to existing chapters.
+                const p = resolveProgress(progress[item.mangafile], item.names.map((name) => ({ name })));
+                const pct = p && item.chapters ? Math.round(progressFraction(p, item.chapters) * 100) : 0;
                 const continueLabel = p ? (item.labels[p.chapter] ?? String(p.chapter + 1)) : '';
                 return (
                   <Reveal key={item.mangafile} delay={Math.min(i, 9) * 60}>
@@ -192,6 +228,7 @@ export default function Home() {
                             <span className="block pt-0.5 text-xs font-semibold">
                               {item.chapters ? `${item.chapters} chapter${item.chapters === 1 ? '' : 's'}` : '\u00a0'}
                               {p ? ` · ${pct}% read` : ''}
+                              {item.degraded ? ' · details unavailable' : ''}
                             </span>
                           </span>
                         </span>

@@ -1,10 +1,10 @@
 import { Fragment } from 'react';
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions, Transition } from '@headlessui/react';
-import colourThemes from 'types/theme.types';
+import colourThemes, { hasTheme } from 'types/theme.types';
 
 function Swatches({ name }: { name: string }) {
+  if (!hasTheme(name)) return null;
   const t = colourThemes[name];
-  if (!t) return null;
   return (
     <span className="flex flex-none -space-x-1" aria-hidden="true">
       {[t.background, t.panelBackground, t.primaryText].map((c, i) => (

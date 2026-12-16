@@ -33,7 +33,7 @@
   --radius: 14px;
   --radius-lg: 20px;
   --hairline: color-mix(in srgb, var(--textOnBackground) 22%, transparent);
-  --glass: color-mix(in srgb, var(--panelBackgroundColour) 97%, transparent);
+  --glass: var(--panelBackgroundColour); /* solid: translucent glass cannot reach AA over arbitrary black/white content in every theme */
 }
 
 html { scroll-behavior: smooth; }
@@ -67,10 +67,14 @@ body {
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
+/* Two-tone focus ring: white halo + black outline. No single colour
+ * reaches 3:1 against background + panel + accent in every theme;
+ * black/white adjacency guarantees one tone always contrasts strongly
+ * with whatever surface surrounds the control. */
 :focus-visible {
-  outline: 3px solid var(--focus-ring);
+  outline: 3px solid #000;
   outline-offset: 2px;
-  box-shadow: 0 0 0 7px var(--focus-ring-on-panel);
+  box-shadow: 0 0 0 7px #fff;
   border-radius: 6px;
 }
 .skip-link {
@@ -171,8 +175,6 @@ body {
   .glass {
     background: var(--panelBackgroundColour);
     background: var(--glass);
-    backdrop-filter: blur(14px) saturate(1.4);
-    -webkit-backdrop-filter: blur(14px) saturate(1.4);
   }
 
   .skeleton {
@@ -206,7 +208,7 @@ body {
   .menu-label { @apply text-xs font-bold uppercase; letter-spacing: .12em; color: var(--mutedOnPanel); }
   .dropdown::placeholder { color: var(--mutedOnBackground); opacity: 1; }
 .dropdown:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
-  .dropdown:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 1px; border-color: var(--focus-ring); box-shadow: 0 0 0 6px var(--focus-ring-on-panel); }
+  .dropdown:focus-visible { outline: 3px solid #000; outline-offset: 1px; border-color: #000; box-shadow: 0 0 0 6px #fff; }
 
   input[type='checkbox'].switch {
     appearance: none; width: 48px; height: 44px; min-height: 44px; flex: none;
