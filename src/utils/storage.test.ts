@@ -121,9 +121,37 @@ describe('resolveProgress (re-anchor by chapter name)', () => {
     const noName: Progress = { chapter: 1, page: 0, updatedAt: 1 };
     expect(resolveProgress(noName, chapters)?.chapter).toBe(1);
   });
+  it('clamps page to the stored page count', () => {
+    const saved: Progress = { chapter: 1, page: 99, updatedAt: 1, pages: 20 };
+    expect(resolveProgress(saved, chapters)?.page).toBe(19);
+    const unknown: Progress = { chapter: 1, page: 99, updatedAt: 1 };
+    expect(resolveProgress(unknown, chapters)?.page).toBe(99);
+  });
   it('undefined for missing progress or empty chapter list', () => {
     expect(resolveProgress(undefined, chapters)).toBeUndefined();
     expect(resolveProgress({ chapter: 0, page: 0, updatedAt: 1 }, [])).toBeUndefined();
+  });
+});
+
+describe('key bindings off state', () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it('empty binding means off and round-trips; multiple offs do not clash', () => {
+    store.set(StorageKey.carrotKeyBindings, JSON.stringify({
+      previousPage: '', nextPage: '', previousChapter: 'h', nextChapter: 'l',
+    }));
+    const kb = loadKeyBindings();
+    expect(kb.previousPage).toBe('');
+    expect(kb.nextPage).toBe('');
+    expect(kb.previousChapter).toBe('h');
   });
 });
 

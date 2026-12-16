@@ -20,7 +20,7 @@ function parseJson(raw: string | null): Record<string, unknown> {
   } catch { return Object.create(null) as Record<string, unknown>; }
 }
 export const defaultSettings: ReaderSettings = {
-  readerMode: ReaderMode.longStrip, imageSizing: ImageSizing.fitHeight,
+  readerMode: ReaderMode.longStrip, imageSizing: ImageSizing.fitWidth,
   colourTheme: 'Light', menuOpen: true, autoLoadChapter: true,
 };
 export function loadSettings(): ReaderSettings {
@@ -39,11 +39,16 @@ export function loadKeyBindings(): KeyBindings {
   const p = parseJson(safeGet(StorageKey.carrotKeyBindings));
   const out = { ...defaultKeyBindings };
   (Object.keys(out) as (keyof KeyBindings)[]).forEach((k) => {
-    if (typeof p[k] === 'string' && (p[k] as string).length === 1 && p[k] !== ' ') out[k] = (p[k] as string).toLowerCase();
+    // '' is a deliberate off state (WCAG 2.1.4: character shortcuts
+    // must be turn-off-able); it round-trips through storage.
+    if (p[k] === '') out[k] = '';
+    else if (typeof p[k] === 'string' && (p[k] as string).length === 1 && p[k] !== ' ') out[k] = (p[k] as string).toLowerCase();
   });
-  // Reject duplicates: later fields revert to their default (or a free key).
+  // Reject duplicates: later fields revert to their default (or off).
+  // Off bindings never clash with each other.
   const seen = new Set<string>();
   (Object.keys(out) as (keyof KeyBindings)[]).forEach((k) => {
+    if (!out[k]) return;
     if (seen.has(out[k])) out[k] = seen.has(defaultKeyBindings[k]) ? '' : defaultKeyBindings[k];
     if (out[k]) seen.add(out[k]);
   });
@@ -109,7 +114,11 @@ export function resolveProgress(
   const byName = progress.chapterName
     ? chapters.findIndex((c) => c.name === progress.chapterName) : -1;
   const chapter = byName >= 0 ? byName : Math.min(progress.chapter, chapters.length - 1);
-  return { ...progress, chapter };
+  // Clamp the page too when the chapter's page count was stored: a
+  // re-uploaded shorter chapter must not resume past its end.
+  const page = progress.pages && progress.pages > 0
+    ? Math.min(progress.page, progress.pages - 1) : progress.page;
+  return { ...progress, chapter, page };
 }
 
 /** Fraction read (0..1) including page position within the chapter when

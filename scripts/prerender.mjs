@@ -56,6 +56,41 @@ try {
     await writeFile(new URL('index.html', dir), html);
   }
   console.log(`prerender: ${titles.length} manga landing pages`);
+  // Refresh the nginx known-slug allowlist (soft-404 guard) in both
+  // confs between the generated-slugs markers. Best-effort like the
+  // rest of prerender: a failure leaves the last known list in place
+  // and never fails the build. Deploy still copies nginx.conf by hand,
+  // so a changed list only takes effect on the next config deploy.
+  try {
+    const slugs = titles.map((t) => t.slug).filter(isValidSlug).sort();
+    if (slugs.length) {
+      const alt = slugs.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+      const block =
+        '        # BEGIN generated-slugs — known-title allowlist, rewritten by\n' +
+        '        # scripts/prerender.mjs at build time; do not edit by hand.\n' +
+        '        # Unknown slugs fall through to a real 404 (no soft-404 shell).\n' +
+        `        if ($uri ~ "^/(manga/(${alt})/?|read/(${alt})/[0-9]+/[0-9]+/?)$") {\n` +
+        '            rewrite ^ /index.html last;\n' +
+        '        }\n' +
+        '        # END generated-slugs';
+      for (const conf of ['../nginx.conf', '../nginx.docker.conf']) {
+        const path = new URL(conf, import.meta.url);
+        const text = await readFile(path, 'utf8');
+        const next = text.replace(
+          /[ \t]*# BEGIN generated-slugs[\s\S]*?# END generated-slugs/,
+          () => block,
+        );
+        if (next === text && !text.includes(alt)) {
+          console.warn(`prerender: generated-slugs markers not found in ${conf}, skipped`);
+        } else if (next !== text) {
+          await writeFile(path, next);
+          console.log(`prerender: updated slug allowlist in ${conf} (${slugs.length} titles)`);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn(`prerender: slug allowlist update skipped (${err.message})`);
+  }
 } catch (err) {
   console.warn(`prerender skipped (${err.message})`);
 }

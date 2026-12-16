@@ -81,7 +81,7 @@ export default function Layout({ children }: { children: ReactNode }) {
               <Link to="/" aria-current={pathname === '/' ? 'page' : undefined} className={`link-underline min-h-11 inline-flex items-center px-2 font-semibold ${pathname === '/' ? 'is-active' : ''}`}>
                 Library
               </Link>
-              <Suspense fallback={<button type="button" className="dropdown flex items-center gap-2 pr-8 text-left max-w-[11rem]" style={{ minHeight: 44, height: 44 }} aria-label={`Colour theme: ${theme}`}><span className="flex-1 truncate">{theme}</span></button>}>
+              <Suspense fallback={<span aria-hidden="true" className="dropdown flex items-center gap-2 pr-8 text-left max-w-[11rem]" style={{ minHeight: 44, height: 44 }}><span className="flex-1 truncate">{theme}</span></span>}>
                 <ThemePicker id="header-theme" compact value={theme} onChange={setTheme} />
               </Suspense>
             </nav>

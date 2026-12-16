@@ -24,18 +24,31 @@ const INTERACTIVE = 'button, a, select, input, textarea, [role="dialog"], [role=
 /* One page. Load/fail state is local so image loads don't re-render the
  * whole strip; the aspect-ratio reservation is never dropped pre-paint. */
 const PageItem = memo(function PageItem(props: {
-  index: number; total: number; src: string; mode: ReaderMode; sizingClass: string;
+  index: number; total: number; src: string; mode: ReaderMode; sizing: ImageSizing; sizingClass: string;
   dir: 1 | -1; eager: boolean; ratio: number; registerRef: (i: number, el: HTMLDivElement | null) => void;
   onLoaded: (i: number, ratio: number) => void; onFailed: (i: number) => void;
 }) {
-  const { index, total, src, mode, sizingClass, dir, eager, ratio, registerRef, onLoaded, onFailed } = props;
+  const { index, total, src, mode, sizing, sizingClass, dir, eager, ratio, registerRef, onLoaded, onFailed } = props;
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading');
   const [ownRatio, setOwnRatio] = useState<number | null>(null);
+  // Long-strip Image Size variants genuinely differ:
+  //  Fit Width  — capped 56rem column, natural aspect.
+  //  Fit Height — one viewport tall (width derived from aspect ratio,
+  //               capped at 100% so narrow screens stay full-width).
+  //  Original   — natural pixel width capped at 100%; until the image
+  //               loads, reserve the Fit Width box so scroll height
+  //               does not jump, then shrink/grow to natural size.
+  const r = ownRatio ?? ratio;
+  const stripStyle: React.CSSProperties =
+    sizing === ImageSizing.fitHeight
+      ? { aspectRatio: String(r), width: `min(100%, calc((100dvh - 1.5rem) * ${r}))` }
+      : sizing === ImageSizing.original && state === 'loaded'
+        ? { width: 'fit-content', maxWidth: '100%' }
+        : { aspectRatio: String(r), width: 'min(100%, 56rem)' };
   return (
     <div data-page-index={index} ref={(el) => registerRef(index, el)}
       className={`page-wrap ${sizingClass}`}
-      style={mode === ReaderMode.longStrip
-        ? { aspectRatio: String(ownRatio ?? ratio), width: 'min(100%, 56rem)' } : undefined}>
+      style={mode === ReaderMode.longStrip ? stripStyle : undefined}>
       {state === 'failed' ? (
         <div className="panel-surface bg-panelBackgroundColour p-6 text-center">
           <p className="regular">Page {index + 1} failed to load.</p>
@@ -48,7 +61,11 @@ const PageItem = memo(function PageItem(props: {
           <img src={src} alt={`Page ${index + 1} of ${total}`}
             loading={eager ? 'eager' : 'lazy'} decoding="async"
             fetchPriority={eager ? 'high' : 'auto'}
-            className={`page-img w-full ${mode === ReaderMode.singlePage ? 'h-full object-contain' : 'h-auto block'} ${state === 'loaded' ? 'is-loaded' : ''}`}
+            className={`page-img ${mode === ReaderMode.singlePage
+              ? 'w-full h-full object-contain'
+              : sizing === ImageSizing.original && state === 'loaded'
+                ? 'w-auto max-w-full h-auto block'
+                : 'w-full h-auto block'} ${state === 'loaded' ? 'is-loaded' : ''}`}
             style={mode === ReaderMode.singlePage
               ? { animation: `${dir === 1 ? 'page-in-next' : 'page-in-prev'} var(--dur) var(--ease-out) both` } : undefined}
             onLoad={(e) => {
@@ -94,7 +111,6 @@ export default function Reader() {
   const touchStart = useRef<{ x: number; y: number; t: number; multi: boolean } | null>(null);
   const mouseStart = useRef<{ x: number; y: number; t: number } | null>(null);
   const lastTouchNav = useRef(0);
-  const menuOpenedAt = useRef(0);
   const pageRef = useRef(0);
   const navTimer = useRef<number | undefined>(undefined);
   const settleQuietTimer = useRef<number | undefined>(undefined);
@@ -403,13 +419,6 @@ export default function Reader() {
           if (el && el.getBoundingClientRect().top <= mid) current = i;
         });
         syncPage(current);
-        // Auto-hide menu on scroll — never while focus is inside it.
-        const menu = document.getElementById('reader-menu');
-        if (settings.menuOpen && window.scrollY > 160 && Date.now() - menuOpenedAt.current > 1200 &&
-            !(menu && menu.contains(document.activeElement)) &&
-            !document.querySelector('[role="dialog"]')) {
-          updateSettings({ menuOpen: false });
-        }
       });
     };
     const onUserScroll = () => { userScrolled.current = true; }; // moved only on actual page change
@@ -424,9 +433,7 @@ export default function Reader() {
       cancelAnimationFrame(raf);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, mode, syncPage, settings.menuOpen]);
-
-  useEffect(() => { if (settings.menuOpen) menuOpenedAt.current = Date.now(); }, [settings.menuOpen]);
+  }, [ready, mode, syncPage]);
 
   /* Mode switch: restore position after render, re-arm the spy. */
   const prevMode = useRef(mode);
@@ -580,10 +587,10 @@ export default function Reader() {
         e.preventDefault();
         if (e.key === 'ArrowLeft') previousPage(); else nextPage();
       }
-      else if (key === keyBindings.previousPage) { e.preventDefault(); previousPage(); }
-      else if (key === keyBindings.nextPage) { e.preventDefault(); nextPage(); }
-      else if (key === keyBindings.previousChapter) void previousChapter();
-      else if (key === keyBindings.nextChapter) nextChapter();
+      else if (!interactive && keyBindings.previousPage && key === keyBindings.previousPage) { e.preventDefault(); previousPage(); }
+      else if (!interactive && keyBindings.nextPage && key === keyBindings.nextPage) { e.preventDefault(); nextPage(); }
+      else if (!interactive && keyBindings.previousChapter && key === keyBindings.previousChapter) void previousChapter();
+      else if (!interactive && keyBindings.nextChapter && key === keyBindings.nextChapter) nextChapter();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -701,7 +708,7 @@ export default function Reader() {
           return (
             <PageItem key={`${chapterIndex}-${p.name}`} index={ind} total={pages.length}
               src={pageImageUrl(mangafile, chapters[chapterIndex]?.name ?? '', p.name)}
-              mode={mode} sizingClass={sizingClass} dir={dir}
+              mode={mode} sizing={sizing} sizingClass={sizingClass} dir={dir}
               eager={Math.abs(ind - page) <= 1} ratio={firstRatio}
               registerRef={registerRef} onLoaded={onPageLoaded} onFailed={onPageFailed} />
           );

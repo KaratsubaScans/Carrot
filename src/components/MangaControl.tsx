@@ -97,11 +97,11 @@ function MangaControl(props: Props) {
         </div>
         <div className="control">
           <span id="theme-select-label" className="menu-label">Colour Theme</span>
-          <Suspense fallback={<button type="button" className="dropdown flex w-full items-center gap-2 pr-8 text-left" aria-label={`Colour theme: ${readerSettings.colourTheme}`}><span className="flex-1 truncate">{readerSettings.colourTheme}</span></button>}>
+          <Suspense fallback={<span aria-hidden="true" className="dropdown flex w-full items-center gap-2 pr-8 text-left"><span className="flex-1 truncate">{readerSettings.colourTheme}</span></span>}>
             <ThemePicker id="theme-select" labelledBy="theme-select-label" fullWidth value={readerSettings.colourTheme} onChange={(name) => updateReaderSettings({ colourTheme: name })} />
           </Suspense>
         </div>
-        <div className="coarse-hide">
+        <div>
           <button type="button" onClick={() => setIsOpenHotKeys(true)} className="btn w-full">Keyboard shortcuts</button>
           {isOpenHotKeys && (
             <Suspense fallback={null}>

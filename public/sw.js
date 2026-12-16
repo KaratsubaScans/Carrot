@@ -79,7 +79,7 @@ self.addEventListener('install', (e) => {
     // the previous SW (and its caches) stay untouched — no purge of a
     // working shell for a broken deploy.
     await Promise.all(SHELL_PRECACHE.map(async (url) => {
-      const res = await fetch(url, { cache: 'no-cache' });
+      const res = await fetchWithTimeout(url, 10000);
       const isIndex = url === '/index.html';
       if (isIndex ? !(await isShellDocument(res.clone())) : !cacheable(res)) {
         throw new Error(`shell precache failed: ${url} (${res && res.status})`);
@@ -260,7 +260,11 @@ function apiNetworkFirst(e) {
     const hit = await cache.match(request).catch(() => null);
     const network = fetch(request, { cache: 'no-cache' })
       .then((res) => {
-        if (cacheable(res)) cachePut(e, API, request, res.clone(), API_CAP);
+        if (res.status === 404 || res.status === 410) {
+          // Deleted upstream: evict so a stale listing/.metadata is not
+          // served from cache after the timeout race (mirrors images).
+          e.waitUntil(cache.delete(request).catch(() => false));
+        } else if (cacheable(res)) cachePut(e, API, request, res.clone(), API_CAP);
         return res;
       });
     if (!hit) {

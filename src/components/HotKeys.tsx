@@ -36,18 +36,23 @@ export default function HotKeys({ settings, setSettings }: Props) {
   };
   return (
     <div>
-      <p className="text-sm pb-2">Click a key, then press the new key. Arrow keys always work too.</p>
+      <p className="text-sm pb-2">Click a key, then press the new key, or turn a shortcut off. Arrow keys always work too.</p>
       <p role="status" aria-live="polite" className="text-sm font-semibold pb-1">
         {listening ? `Listening for a new key for ${LABELS.find(({ key }) => key === listening)?.label}… press Escape to cancel.` : message}
       </p>
       {LABELS.map(({ key, label }) => (
         <div key={key} className="flex flex-row items-center space-x-4 py-1">
           <span className="flex-grow">{label}:</span>
-          <button type="button" aria-label={`Rebind ${label}, currently ${settings[key]}`}
+          <button type="button" aria-label={`Rebind ${label}, currently ${settings[key] || 'off'}`}
             className={`btn font-mono ${listening === key ? 'btn-accent' : ''}`} style={listening === key ? { animation: 'toast-in var(--dur) var(--ease-spring) both' } : undefined}
             onClick={() => { setMessage(''); setListening(key); }} onKeyDown={listening === key ? capture(key) : undefined}
             onBlur={() => setListening(null)}>
-            {listening === key ? 'press…' : settings[key]}
+            {listening === key ? 'press…' : settings[key] || 'off'}
+          </button>
+          <button type="button" className="btn" disabled={!settings[key]}
+            aria-label={`Turn off ${label} shortcut`}
+            onClick={() => { setListening(null); setSettings({ [key]: '' }); setMessage(`${label} shortcut is off.`); }}>
+            Off
           </button>
         </div>
       ))}

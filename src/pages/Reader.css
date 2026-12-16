@@ -5,13 +5,19 @@
   animation: fade-in var(--dur-slow) var(--ease-out) both;
   -webkit-tap-highlight-color: transparent;
 }
-.FitHeight { height: 100dvh; }
-/* Long-strip (manga): pages flow at natural aspect, capped width, no
-   100dvh letterboxing or load-time height jumps. */
-.mangaimage-container.is-strip .page-wrap { width: min(100%, 56rem); }
-.mangaimage-container.is-strip .page-wrap.FitHeight { height: auto; }
-.mangaimage-container.is-strip .page-wrap.FitWidth { width: min(100%, 56rem); }
+/* Single-page Fit Height: viewport minus the container's top+bottom
+   padding (0.75rem each once is-single cuts the strip's 6rem tail),
+   so the page fits exactly with no scroll. */
+.mangaimage-container.is-single {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+.mangaimage-container.is-single .page-wrap.FitHeight { height: calc(100dvh - 1.5rem); }
 .FitWidth { width: 100%; max-width: 100%; }
+/* Long-strip Image Size variants (widths set inline per page in
+   PageItem, since Fit Height depends on the page's aspect ratio):
+   Original = natural width capped at 100%, Fit Width = min(100%,
+   56rem), Fit Height = one viewport tall. All reserve aspect-ratio
+   space pre-load so scrolling never jumps. */
 .page-wrap {
   position: relative;
   max-width: 100%;
