@@ -35,10 +35,10 @@ const INTERACTIVE = 'button, a, select, input, textarea, [role="dialog"], [role=
  * whole strip; the aspect-ratio reservation is never dropped pre-paint. */
 const PageItem = memo(function PageItem(props: {
   index: number; total: number; src: string; mode: ReaderMode; sizing: ImageSizing; sizingClass: string;
-  dir: 1 | -1; eager: boolean; ratio: number; registerRef: (i: number, el: HTMLDivElement | null) => void;
+  dir: 1 | -1; eager: boolean; ratio: number; seamless: boolean; registerRef: (i: number, el: HTMLDivElement | null) => void;
   onLoaded: (i: number, ratio: number) => void; onFailed: (i: number) => void;
 }) {
-  const { index, total, src, mode, sizing, sizingClass, dir, eager, ratio, registerRef, onLoaded, onFailed } = props;
+  const { index, total, src, mode, sizing, sizingClass, dir, eager, ratio, seamless, registerRef, onLoaded, onFailed } = props;
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading');
   const [ownRatio, setOwnRatio] = useState<number | null>(null);
   // Long-strip Image Size variants genuinely differ:
@@ -62,8 +62,8 @@ const PageItem = memo(function PageItem(props: {
   return (
     <div data-page-index={index} tabIndex={-1}
       ref={(el) => { wrapRef.current = el; registerRef(index, el); }}
-      className={`page-wrap ${sizingClass}${mode === ReaderMode.longStrip && sizing === ImageSizing.original ? ' flex items-center justify-center' : ''}`}
-      style={mode === ReaderMode.longStrip ? stripStyle : undefined}>
+      className={`page-wrap ${sizingClass}${seamless ? ' seamless' : mode === ReaderMode.longStrip && sizing === ImageSizing.original ? ' flex items-center justify-center' : ''}`}
+      style={mode === ReaderMode.longStrip && !seamless ? stripStyle : undefined}>
       {retried && state === 'loading' && (
         <span role="status" className="sr-only">Reloading page {index + 1}…</span>
       )}
@@ -87,7 +87,9 @@ const PageItem = memo(function PageItem(props: {
             fetchPriority={eager ? 'high' : 'auto'}
             className={`page-img ${mode === ReaderMode.singlePage
               ? 'w-full h-full object-contain'
-              : sizing === ImageSizing.original
+              : seamless
+                ? 'w-auto max-w-full h-auto block'
+                : sizing === ImageSizing.original
                 // Natural width centred in the reserved box (flex on
                 // the wrap); max-h-full keeps it inside the box height
                 // so load never changes layout height.
@@ -101,7 +103,7 @@ const PageItem = memo(function PageItem(props: {
               setOwnRatio(r); setState('loaded'); onLoaded(index, r);
             }}
             onError={() => { setState('failed'); onFailed(index); }} />
-          <span aria-hidden="true" className="page-num">{index + 1} / {total}</span>
+          {!seamless && <span aria-hidden="true" className="page-num">{index + 1} / {total}</span>}
         </>
       )}
     </div>
@@ -727,7 +729,7 @@ export default function Reader() {
         nextPage={() => nextPage()} previousPage={() => previousPage()}
         updatePage={(n) => updatePage(n)}
       />
-      <div className={`mangaimage-container ${mode === ReaderMode.longStrip ? 'is-strip' : 'is-single'}`}
+      <div className={`mangaimage-container ${mode === ReaderMode.longStrip ? 'is-strip' : 'is-single'}${!isManga ? ' is-seamless' : ''}`}
         aria-busy={load.status === 'loading' || staleReady} key={chapterIndex}
         onMouseDown={(e) => {
           if (e.button !== 0) return;
@@ -784,7 +786,7 @@ export default function Reader() {
             <PageItem key={`${chapterIndex}-${p.name}`} index={ind} total={pages.length}
               src={pageImageUrl(mangafile, chapters[chapterIndex]?.name ?? '', p.name)}
               mode={mode} sizing={sizing} sizingClass={sizingClass} dir={dir}
-              eager={Math.abs(ind - page) <= 1} ratio={firstRatio}
+              eager={Math.abs(ind - page) <= 1} ratio={firstRatio} seamless={!isManga}
               registerRef={registerRef} onLoaded={onPageLoaded} onFailed={onPageFailed} />
           );
         })}

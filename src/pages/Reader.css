@@ -27,6 +27,21 @@
   background: color-mix(in srgb, var(--textOnPanel) 8%, var(--panelBackgroundColour));
   box-shadow: var(--shadow-md);
 }
+/* Manhwa/manhua slices form one continuous strip: zero gap, no card
+   chrome, no reserved box — slice heights vary, so any reservation
+   letterboxes them in grey. */
+.mangaimage-container.is-seamless {
+  gap: 0;
+  padding-top: 0;
+  padding-left: 0;
+  padding-right: 0;
+}
+.page-wrap.seamless {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  width: fit-content;
+}
 .page-img {
   opacity: 0;
   transform: scale(0.997);
