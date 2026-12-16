@@ -257,7 +257,7 @@ export default function Home() {
                       {p && (
                         <>
                           <Link to={finished ? `/read/${item.mangafile}/1/1` : `/read/${item.mangafile}/${p.chapter + 1}/${p.page + 1}`}
-                            aria-label={finished ? `Finished ${item.title} — read again from chapter 1` : `Continue ${item.title} chapter ${continueLabel}`}
+                            aria-label={finished ? `Finished — read again: ${item.title} from chapter 1` : `Continue ch. ${continueLabel} — ${item.title}`}
                             className="btn btn-accent card-continue absolute inset-x-3 bottom-3 min-h-11"
                             style={{ boxShadow: 'var(--shadow-accent)' }}>
                             {finished ? 'Finished — read again' : `Continue ch. ${continueLabel}`}

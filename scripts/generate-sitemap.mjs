@@ -1,10 +1,16 @@
 // Regenerate public/sitemap.xml from the files host.
 // Usage: npm run sitemap   (commit the result; builds don't need network)
 import { writeFile } from 'node:fs/promises';
-import { fetchTitles, SITE, esc } from './seo-data.mjs';
+import { fetchTitlesDetailed, SITE, esc } from './seo-data.mjs';
 
-const titles = await fetchTitles();
+const { titles, listedSlugs, complete } = await fetchTitlesDetailed();
 if (!titles.length) { console.error('No titles fetched; sitemap left unchanged.'); process.exit(1); }
+// A transient .metadata failure skips that title in `titles`; writing
+// the sitemap from the subset would silently drop a live title.
+if (!complete) {
+  console.error(`Partial fetch (${titles.length}/${listedSlugs.length} titles); sitemap left unchanged.`);
+  process.exit(1);
+}
 const today = new Date().toISOString().slice(0, 10);
 const urls = [
   `  <url><loc>${SITE}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>`,

@@ -37,6 +37,37 @@ function MangaControl(props: Props) {
     updateReaderSettings({ menuOpen: false });
     toggleRef.current?.focus();
   };
+  // The open menu is a fixed opaque 20rem overlay; tab order runs
+  // toggle -> menu controls -> end-card buttons, so at common widths
+  // keyboard focus lands on end-card controls entirely underneath it
+  // (WCAG 2.4.11 Focus Not Obscured). Close the menu when keyboard
+  // focus leaves it for page content. Pointer users are untouched
+  // (clicking content keeps the menu; auto-hide stays removed), and
+  // focus into a dialog/listbox (portalled outside the menu DOM) or
+  // back to the toggle never closes it.
+  const keyboardModality = useRef(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Tab') keyboardModality.current = true; };
+    const onPointer = () => { keyboardModality.current = false; };
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('pointerdown', onPointer, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('pointerdown', onPointer, true);
+    };
+  }, []);
+  const onMenuBlur = (e: React.FocusEvent) => {
+    if (!open || !keyboardModality.current) return;
+    const next = e.relatedTarget as HTMLElement | null;
+    if (!next) return; // focus to body/browser UI: not content
+    if (menuRef.current?.contains(next) || toggleRef.current === next) return;
+    if (next.closest('[role="dialog"], [role="listbox"], [role="option"]')) return;
+    if (document.querySelector('[role="dialog"], [role="listbox"]')) return;
+    // Focus is already on the content control; closing must not move
+    // it (the inert effect only refocuses the toggle when focus is
+    // still inside the menu).
+    updateReaderSettings({ menuOpen: false });
+  };
   // Prev/next page buttons disable themselves when the click lands on
   // the first/last page; without a successor, keyboard focus drops to
   // <body> and tab order restarts. Hand focus to the page select.
@@ -62,6 +93,7 @@ function MangaControl(props: Props) {
         </button>
       </div>
       <div ref={menuRef} id="reader-menu" role="region" aria-label="Reader menu"
+        onBlur={onMenuBlur}
         onKeyDown={(e) => { if (e.key === 'Escape' && open && !document.querySelector('[role="dialog"]')) { e.stopPropagation(); closeMenu(); } }}
         className={`menu glass ${readerSettings.menuOpen ? '' : 'menu-closed'}`}>
         <div>

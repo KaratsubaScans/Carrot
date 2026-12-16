@@ -10,7 +10,11 @@ export default function Share() {
       else {
         const ta = document.createElement('textarea');
         ta.value = url; document.body.appendChild(ta);
-        ta.select(); document.execCommand('copy'); ta.remove();
+        ta.select();
+        // execCommand reports failure by returning false, not throwing.
+        const ok = document.execCommand('copy');
+        ta.remove();
+        if (!ok) throw new Error('copy failed');
       }
       setState('copied');
     } catch { setState('failed'); }

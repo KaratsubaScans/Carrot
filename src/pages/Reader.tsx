@@ -15,7 +15,17 @@ type LoadState = { status: 'loading' } | { status: 'notfound' } | { status: 'err
 
 const reducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const scrollBehavior = (): ScrollBehavior => (reducedMotion() ? 'auto' : 'smooth');
+// 'auto' is NOT instant: per CSSOM it means "use the CSS
+// scroll-behavior", and index.css sets `html { scroll-behavior:
+// smooth }` — so every 'auto' scroll animated, including deep-link
+// positioning and settle re-alignment. The settle machinery assumes
+// instant positioning (programmaticScrollUntil only suppresses scroll
+// events for 250ms; a smooth scroll to a deep page emits them well
+// past that, so onScroll misread the animation as user input and
+// settled on an intermediate page). Non-animated scrolls must say
+// 'instant' explicitly; 'smooth' is only for explicit page turns.
+const INSTANT = 'instant' as ScrollBehavior;
+const scrollBehavior = (): ScrollBehavior => (reducedMotion() ? INSTANT : 'smooth');
 const saveData = () =>
   typeof navigator !== 'undefined' &&
   !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
@@ -136,6 +146,7 @@ export default function Reader() {
   const navToken = useRef(0);
   const startPage = useRef(0);
   const userModeChange = useRef(false);
+  const userSizingChange = useRef(false);
   const announcedChapter = useRef('');
   const announceTimer = useRef<number | undefined>(undefined);
   const prevChapterToken = useRef(0);
@@ -206,7 +217,7 @@ export default function Reader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mangafile, chapterIndex, attempt, pageInvalid]);
 
-  const scrollToPage = useCallback((index: number, behavior: ScrollBehavior = 'auto') => {
+  const scrollToPage = useCallback((index: number, behavior: ScrollBehavior = INSTANT) => {
     // Scroll events caused by this call must not count as user scrolls
     // for settle purposes.
     programmaticScrollUntil.current = Date.now() + (behavior === 'smooth' ? 900 : 250);
@@ -406,6 +417,7 @@ export default function Reader() {
 
   const updateSettings = useCallback((patch: Partial<ReaderSettings>) => {
     if (patch.readerMode) userModeChange.current = true;
+    if (patch.imageSizing) userSizingChange.current = true;
     if (patch.colourTheme) setTheme(patch.colourTheme);
     setSettings((prev) => {
       const next = { ...prev, ...patch };
@@ -467,10 +479,56 @@ export default function Reader() {
     settled.current = true; setIsSettled(true);
     const t = window.setTimeout(() => {
       if (mode === ReaderMode.longStrip) scrollToPage(pageRef.current);
-      else window.scrollTo({ top: 0, behavior: 'auto' });
+      else window.scrollTo({ top: 0, behavior: INSTANT });
     }, 60);
     return () => window.clearTimeout(t);
   }, [mode, ready, scrollToPage, clearSettleTimers]);
+
+  /* Image Size switch: every page box changes height, so scrollY
+   * alone lands on a different page (and the spy then syncs
+   * page/URL/progress to wherever it landed). Mirror the mode-switch
+   * restore: re-align to the current page after render, spy-quiet. */
+  const prevSizing = useRef(sizing);
+  useEffect(() => {
+    if (prevSizing.current === sizing) return;
+    prevSizing.current = sizing;
+    // Loading->ready flip (manhwa forced Original) is not a user
+    // sizing change: it must not force-settle deep-link positioning.
+    if (!userSizingChange.current) return;
+    userSizingChange.current = false;
+    if (!ready) return;
+    spyQuietUntil.current = Date.now() + 800;
+    clearSettleTimers();
+    settled.current = true; setIsSettled(true);
+    const t = window.setTimeout(() => {
+      if (mode === ReaderMode.longStrip) scrollToPage(pageRef.current);
+      else window.scrollTo({ top: 0, behavior: INSTANT });
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [sizing, mode, ready, scrollToPage, clearSettleTimers]);
+
+  /* Resize/orientation: page box heights scale with viewport width,
+   * so the same position loss happens without a settings change.
+   * Width-change only (mobile URL-bar show/hide changes height on
+   * scroll and must never yank the reader), debounced, and only once
+   * settled — deep-link positioning owns the scroll before that. */
+  useEffect(() => {
+    if (!ready || mode !== ReaderMode.longStrip) return;
+    let lastWidth = window.innerWidth;
+    let t: number | undefined;
+    const onResize = () => {
+      if (window.innerWidth === lastWidth) return;
+      lastWidth = window.innerWidth;
+      window.clearTimeout(t);
+      t = window.setTimeout(() => {
+        if (!settled.current || !positioned.current) return;
+        spyQuietUntil.current = Date.now() + 800;
+        scrollToPage(pageRef.current);
+      }, 200);
+    };
+    window.addEventListener('resize', onResize);
+    return () => { window.removeEventListener('resize', onResize); window.clearTimeout(t); };
+  }, [ready, mode, scrollToPage]);
 
   /* Page-only URL change while mounted (back/forward, pasted link). */
   useEffect(() => {
@@ -494,7 +552,7 @@ export default function Reader() {
         spyQuietUntil.current = Date.now() + 800;
         scrollToPage(target);
       } else {
-        window.scrollTo({ top: 0, behavior: 'auto' });
+        window.scrollTo({ top: 0, behavior: INSTANT });
       }
     }
   }, [pageParam, ready, isSettled, mode, scrollToPage, navigate, mangafile, chapterIndex, invalidateSync, cancelSettle]);
@@ -520,7 +578,7 @@ export default function Reader() {
       spyQuietUntil.current = Date.now() + 800;
       requestAnimationFrame(() => scrollToPage(next, scrollBehavior()));
     } else if (scroll) {
-      window.scrollTo({ top: 0, behavior: 'auto' }); // single-page turn: top
+      window.scrollTo({ top: 0, behavior: INSTANT }); // single-page turn: top
     }
   }, [ready, mangafile, chapterIndex, navigate, mode, scrollToPage, announcePage, invalidateSync, cancelSettle]);
 

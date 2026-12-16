@@ -176,7 +176,13 @@ async function putWithQuotaRecovery(cache, request, res) {
   const retry = res.clone();
   try {
     await cache.put(request, res);
-  } catch {
+  } catch (err) {
+    // Only quota exhaustion earns the aggressive trim: a hung-network
+    // abort (fetchWithTimeout) or any other put failure would evict
+    // half the image/API caches and then fail the retry anyway.
+    const isQuota = err && (err.name === 'QuotaExceededError' ||
+      err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22 || err.code === 1014);
+    if (!isQuota) throw err;
     await Promise.all([
       trim(IMAGES, Math.floor(IMAGE_CAP / 2), Math.floor(IMAGE_BYTE_CAP / 2), 500).catch(() => {}),
       trim(API, Math.floor(API_CAP / 2), 0, 500).catch(() => {}),
