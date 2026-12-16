@@ -12,6 +12,10 @@ export default function HotKeys({ settings, setSettings }: Props) {
   const [listening, setListening] = useState<keyof KeyBindings | null>(null);
   const [message, setMessage] = useState('');
   const capture = (field: keyof KeyBindings) => (e: React.KeyboardEvent) => {
+    // Tab must move focus (keyboard users tabbing through the dialog),
+    // never be swallowed as a rebind attempt: cancel listening and let
+    // the browser handle it.
+    if (e.key === 'Tab') { setListening(null); return; }
     e.preventDefault(); e.stopPropagation();
     if (e.key === 'Escape') { setListening(null); return; }
     if (e.key === ' ' || e.key === 'Spacebar') {

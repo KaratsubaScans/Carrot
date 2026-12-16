@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { Metadata, Chapter } from 'types/reader.types';
 import { getMetadata, getChapters, HttpError, isValidMangafile, clearRequestCache } from 'utils/requests';
@@ -12,6 +12,24 @@ import useProgress from 'hooks/useProgress';
 
 type State = { status: 'loading' } | { status: 'notfound' } | { status: 'error' }
   | { status: 'ready'; metadata: Metadata; chapters: Chapter[]; degraded?: string };
+
+/* Per-route scroll memory. On POP (back/forward) with a cold data cache
+ * the browser restores scroll against the short loading skeleton and
+ * clamps it to ~0; recording the position per route and re-applying it
+ * once the chapter grid has rendered makes restoration land. */
+const scrollMemory = new Map<string, number>();
+function rememberedScroll(pathname: string): number | undefined {
+  const mem = scrollMemory.get(pathname);
+  if (mem !== undefined) return mem;
+  try {
+    const raw = sessionStorage.getItem(`carrot-scroll:${pathname}`);
+    return raw === null ? undefined : Number(raw);
+  } catch { return undefined; }
+}
+function rememberScroll(pathname: string, y: number) {
+  scrollMemory.set(pathname, y);
+  try { sessionStorage.setItem(`carrot-scroll:${pathname}`, String(Math.round(y))); } catch { /* optional */ }
+}
 export default function Manga() {
   const { mangafile = '' } = useParams();
   const [state, setState] = useState<State>({ status: 'loading' });
@@ -23,7 +41,10 @@ export default function Manga() {
   const [descClamped, setDescClamped] = useState(false);
   const descRef = useRef<HTMLParagraphElement>(null);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const navigationType = useNavigationType();
   const progressMap = useProgress();
+  const restoredFor = useRef<string | null>(null);
   // Expand control whenever the synopsis is actually clamped
   // (measured overflow, re-checked on resize), not by char count.
   useLayoutEffect(() => {
@@ -36,6 +57,53 @@ export default function Manga() {
     return () => ro.disconnect();
   }, [state, showFullDesc]);
   useEffect(() => { setShowFullDesc(false); }, [mangafile]);
+  // Record scroll for this route, but only once real content is up:
+  // recording against the loading skeleton would overwrite the saved
+  // position with the browser's clamped restoration value.
+  useEffect(() => {
+    if (state.status !== 'ready') return;
+    let raf = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => rememberScroll(pathname, window.scrollY));
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(raf);
+      rememberScroll(pathname, window.scrollY);
+    };
+  }, [state.status, pathname]);
+  // POP restoration once ready (cold cache: content arrives after the
+  // browser already tried and clamped). Retry briefly while images /
+  // grid settle to full height; any user input cancels.
+  useLayoutEffect(() => {
+    if (state.status !== 'ready' || navigationType !== 'POP') return;
+    if (restoredFor.current === pathname) return;
+    const target = rememberedScroll(pathname);
+    if (target === undefined || target <= 0) { restoredFor.current = pathname; return; }
+    restoredFor.current = pathname;
+    let cancelled = false;
+    const cancel = () => { cancelled = true; };
+    window.addEventListener('wheel', cancel, { passive: true, once: true });
+    window.addEventListener('touchmove', cancel, { passive: true, once: true });
+    window.addEventListener('keydown', cancel, { once: true });
+    const apply = () => {
+      if (cancelled) return;
+      if (Math.abs(window.scrollY - target) > 2) {
+        window.scrollTo({ top: target, left: 0, behavior: 'instant' as ScrollBehavior });
+      }
+    };
+    apply();
+    const raf = requestAnimationFrame(apply);
+    const t = window.setTimeout(apply, 350);
+    return () => {
+      cancelAnimationFrame(raf); window.clearTimeout(t);
+      window.removeEventListener('wheel', cancel);
+      window.removeEventListener('touchmove', cancel);
+      window.removeEventListener('keydown', cancel);
+    };
+  }, [state.status, navigationType, pathname]);
   // Remove prerendered JSON-LD once mounted; Helmet emits the live copy.
   useEffect(() => { document.getElementById('ld-comicseries')?.remove(); }, []);
   useEffect(() => {
@@ -125,7 +193,9 @@ export default function Manga() {
             numberOfEpisodes: total,
             ...(state.metadata.author ? { author: { '@type': 'Person', name: state.metadata.author } } : {}),
             publisher: { '@type': 'Organization', name: 'KaratsubaScans', url: 'https://karatsubascans.com' },
-          })}</script>
+            // Escape '<' so a title/description containing '</script>'
+            // can never break out of the JSON-LD block.
+          }).replace(/</g, '\\u003c')}</script>
         </>}
       </Helmet>
       <div className="nav-spacer" />
@@ -174,9 +244,9 @@ export default function Manga() {
                 </div>
               </div>
               <div className="panel-surface col-span-2 min-w-0 rounded-card bg-panelBackgroundColour p-3 sm:col-span-1 sm:col-start-2 sm:p-4">
-                <p ref={descRef} className={`regular max-w-2xl ${showFullDesc ? '' : 'clamp-4'}`}>{state.metadata.description || 'No description available.'}</p>
+                <p ref={descRef} id="synopsis" className={`regular max-w-2xl ${showFullDesc ? '' : 'clamp-4'}`}>{state.metadata.description || 'No description available.'}</p>
                 {(descClamped || showFullDesc) && (
-                  <button type="button" className="link-underline min-h-11 font-semibold text-sm" aria-expanded={showFullDesc}
+                  <button type="button" className="link-underline min-h-11 font-semibold text-sm" aria-expanded={showFullDesc} aria-controls="synopsis"
                     onClick={() => setShowFullDesc((v) => !v)}>{showFullDesc ? 'Show less' : 'Read more'}</button>
                 )}
                 {progress && (
@@ -202,7 +272,7 @@ export default function Manga() {
           </section>
 
           {/* Sticky chapter toolbar */}
-          <div className="glass sticky z-20 -mx-2 mt-8 flex flex-wrap items-center gap-3 rounded-card px-4 py-2"
+          <div className="chapter-toolbar glass sticky z-20 -mx-2 mt-8 flex flex-wrap items-center gap-3 rounded-card px-4 py-2"
             style={{ top: 'calc(3.5rem + env(safe-area-inset-top))', boxShadow: 'var(--shadow-md)', border: '1px solid var(--hairline)' }}>
             <h2 className="text-base font-bold sm:text-lg">Chapters <span className="text-muted">({total})</span></h2>
             <button type="button" className="btn" aria-pressed={desc} onClick={() => setDesc((d) => !d)}>

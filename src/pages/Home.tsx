@@ -210,9 +210,9 @@ export default function Home() {
                       style={{ boxShadow: 'var(--shadow-sm)', transition: 'transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out)' }}
                       onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-5px)'; e.currentTarget.style.boxShadow = 'var(--shadow-lg)'; }}
                       onMouseLeave={(e) => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = 'var(--shadow-sm)'; }}>
-                      <Link to={`/manga/${item.mangafile}/`} className="block" aria-label={`${item.title}${item.chapters ? `, ${item.chapters} chapters` : ''}${item.latest ? `, latest chapter ${item.latest}` : ''}${p ? `, ${pct}% read` : ''}`}>
+                      <Link to={`/manga/${item.mangafile}/`} className="card-link block" aria-label={`${item.title}${item.chapters ? `, ${item.chapters} chapters` : ''}${item.latest ? `, latest chapter ${item.latest}` : ''}${p ? `, ${pct}% read` : ''}`}>
                         <span className="relative block aspect-[2/3] overflow-hidden">
-                          <img src={item.image} alt={`${item.title} cover`} loading={i < 5 ? 'eager' : 'lazy'} fetchPriority={i < 5 ? 'high' : 'auto'} decoding="async" referrerPolicy="no-referrer"
+                          <img src={item.image} alt={`${item.title} cover`} loading={i < 2 ? 'eager' : 'lazy'} fetchPriority={i < 2 ? 'high' : 'auto'} decoding="async" referrerPolicy="no-referrer"
                             width={400} height={600}
                             className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out2 group-hover:scale-105 group-active:scale-[1.02]"
                             onError={(e) => { if (e.currentTarget.src !== window.location.origin + PLACEHOLDER_IMG) e.currentTarget.src = PLACEHOLDER_IMG; }} />
@@ -220,7 +220,7 @@ export default function Home() {
                           <span aria-hidden="true" className="absolute inset-0"
                             style={{ background: 'linear-gradient(to top, rgb(0 0 0 / 0.96) 0%, rgb(0 0 0 / 0.88) 45%, rgb(0 0 0 / 0.45) 70%, transparent 100%)' }} />
                           {item.latest && (
-                            <span className="chip absolute right-2 top-2" style={{ background: 'rgb(0 0 0 / 0.55)', color: '#fff', borderColor: 'transparent', backdropFilter: 'blur(6px)' }}>
+                            <span className="chip absolute right-2 top-2" style={{ background: 'rgb(0 0 0 / 0.65)', color: '#fff', borderColor: 'transparent', backdropFilter: 'blur(6px)' }}>
                               Latest ch. {item.latest}
                             </span>
                           )}
@@ -238,7 +238,7 @@ export default function Home() {
                         <>
                           <Link to={`/read/${item.mangafile}/${p.chapter + 1}/${p.page + 1}`}
                             aria-label={`Continue ${item.title} chapter ${continueLabel}`}
-                            className="btn btn-accent absolute inset-x-3 bottom-3 min-h-11"
+                            className="btn btn-accent card-continue absolute inset-x-3 bottom-3 min-h-11"
                             style={{ boxShadow: 'var(--shadow-accent)' }}>
                             Continue ch. {continueLabel}
                           </Link>

@@ -36,11 +36,23 @@
   --glass: var(--panelBackgroundColour); /* solid: translucent glass cannot reach AA over arbitrary black/white content in every theme */
 }
 
-html { scroll-behavior: smooth; scroll-padding-top: calc(4.5rem + env(safe-area-inset-top)); }
+/* Base scroll-padding is 0 (Reader page scrollIntoView flush to top);
+ * only pages with the fixed header reserve space for it. */
+html { scroll-behavior: smooth; scroll-padding-top: 0; }
 /* Pages with the fixed header (+ sticky chapter toolbar on Manga):
  * anchor/scrollIntoView targets clear both. Reader has no .nav, so
  * page scrollIntoView stays flush to the top. */
 html:has(header.nav) { scroll-padding-top: calc(7.75rem + env(safe-area-inset-top)); }
+/* Mobile: the sticky chapter toolbar sits under the header; reserve
+ * enough that anchor/focus targets clear both. */
+@media (max-width: 639px) {
+  html:has(header.nav) { scroll-padding-top: calc(9.25rem + env(safe-area-inset-top)); }
+  .chapter-toolbar { flex-wrap: nowrap; gap: 0.5rem; }
+  .chapter-toolbar h2 { font-size: 0.95rem; white-space: nowrap; }
+  .chapter-toolbar .btn { padding-left: 0.6rem; padding-right: 0.6rem; }
+  .chapter-toolbar form { flex: 1 1 auto; min-width: 0; }
+  .chapter-toolbar input { width: 3.75rem; }
+}
 html, body { overflow-x: clip; }
 img { max-width: 100%; }
 body {
@@ -275,7 +287,17 @@ body {
 @media (min-width: 640px) { .fade-edge { mask-image: none; -webkit-mask-image: none; } }
 
 /* Reveal content must be visible for keyboard focus and print. */
-.reveal:focus-within { opacity: 1; transform: none; }
+.reveal:focus-within { opacity: 1; transform: none; transition-delay: 0ms; }
+/* Home cards clip overflow, so the outset focus halo would be cut off:
+ * draw the two-tone ring inset, above the cover art. */
+.card-link { position: relative; border-radius: var(--radius); }
+.card-link:focus-visible { outline: none; box-shadow: none; }
+.card-link:focus-visible::after {
+  content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  border-radius: var(--radius);
+  box-shadow: inset 0 0 0 3px #000, inset 0 0 0 6px #fff;
+}
+.card-continue:focus-visible { outline-offset: -3px; }
 @media print {
   .reveal, .page-enter { opacity: 1 !important; transform: none !important; animation: none !important; }
   .nav, .menuWrapper, .reader-progress { display: none !important; }

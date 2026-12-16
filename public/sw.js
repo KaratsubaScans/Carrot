@@ -48,7 +48,29 @@ const SHELL_PRECACHE = ['/index.html', ...ENTRY_ASSETS];
 const STATIC_PRECACHE = ['/manifest.json', '/theme-init.js', '/placeholder.svg', '/logo192.png', '/logo512.png', '/favicon.ico'];
 const STATIC_PATHS = new Set(STATIC_PRECACHE);
 
-const cacheable = (res) => !!res && res.ok && res.type !== 'opaque';
+const isHtml = (res) => (res.headers.get('content-type') || '').includes('text/html');
+/* Cacheable = ok + non-opaque. By default text/html is rejected: an SPA
+ * fallback / error page must never poison a JS/CSS/image/API cache
+ * entry. Only the shell document itself may be HTML (allowHtml). */
+const cacheable = (res, allowHtml = false) =>
+  !!res && res.ok && res.type !== 'opaque' && (allowHtml || !isHtml(res));
+/* Shell sanity: the cached index must be our app shell (root mount
+ * point), not a captive-portal / error / prerender page. Consumes the
+ * passed clone. */
+async function isShellDocument(res) {
+  if (!cacheable(res, true) || !isHtml(res)) return false;
+  try {
+    const text = await res.text();
+    return text.includes('id="root"') && text.includes('/assets/');
+  } catch { return false; }
+}
+const BEST_EFFORT_TIMEOUT_MS = 4000;
+function fetchWithTimeout(url, ms = BEST_EFFORT_TIMEOUT_MS) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  return fetch(url, { cache: 'no-cache', signal: ctrl.signal })
+    .finally(() => clearTimeout(t));
+}
 
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
@@ -58,22 +80,26 @@ self.addEventListener('install', (e) => {
     // working shell for a broken deploy.
     await Promise.all(SHELL_PRECACHE.map(async (url) => {
       const res = await fetch(url, { cache: 'no-cache' });
-      if (!cacheable(res)) throw new Error(`shell precache failed: ${url} (${res && res.status})`);
-      await cache.put(url, res);
+      const isIndex = url === '/index.html';
+      if (isIndex ? !(await isShellDocument(res.clone())) : !cacheable(res)) {
+        throw new Error(`shell precache failed: ${url} (${res && res.status})`);
+      }
+      await putWithQuotaRecovery(cache, url, res);
     }));
-    await Promise.all(LAZY_ASSETS.map(async (url) => {
-      try {
-        const res = await fetch(url, { cache: 'no-cache' });
-        if (cacheable(res)) await cache.put(url, res);
-      } catch { /* lazy chunks are best-effort */ }
-    }));
-    await Promise.all(STATIC_PRECACHE.map(async (url) => {
-      try {
-        const res = await fetch(url, { cache: 'no-cache' });
-        if (cacheable(res)) await cache.put(url, res);
-      } catch { /* statics are best-effort */ }
-    }));
+    // Shell is in: activate promptly. Best-effort precache (lazy chunks
+    // + statics) runs under a hard deadline with per-fetch timeouts so
+    // a hung connection can never block skipWaiting/activation.
     await self.skipWaiting();
+    const bestEffort = Promise.all([...LAZY_ASSETS, ...STATIC_PRECACHE].map(async (url) => {
+      try {
+        const res = await fetchWithTimeout(url);
+        if (cacheable(res)) await cache.put(url, res);
+      } catch { /* best-effort: timeout/quota/network all fine */ }
+    }));
+    await Promise.race([
+      bestEffort,
+      new Promise((resolve) => { setTimeout(resolve, BEST_EFFORT_TIMEOUT_MS + 1000); }),
+    ]);
   })());
 });
 self.addEventListener('activate', (e) => {
@@ -101,11 +127,12 @@ function scheduleTrim(cacheName, cap, byteCap = 0) {
   return next;
 }
 
-async function trim(cacheName, cap, byteCap = 0) {
+async function trim(cacheName, cap, byteCap = 0, maxEvict = 20) {
   const cache = await caches.open(cacheName);
   let keys = await cache.keys();
-  // Incremental: evict at most 20 oldest entries per trim run.
-  let budget = 20;
+  // Incremental: evict at most maxEvict oldest entries per trim run
+  // (quota recovery passes a much larger budget).
+  let budget = maxEvict;
   for (let i = 0; budget > 0 && i < keys.length - cap; i += 1, budget -= 1) {
     await cache.delete(keys[i]).catch(() => false);
   }
@@ -127,16 +154,34 @@ async function trim(cacheName, cap, byteCap = 0) {
   }
 }
 
+/* Quota recovery for shell writes: the shell must land even when the
+ * persistent image/API caches have filled the origin quota. On put
+ * failure, aggressively trim images + API (half caps, forced — not the
+ * probabilistic scheduleTrim) and retry the put exactly once. */
+async function putWithQuotaRecovery(cache, request, res) {
+  const retry = res.clone();
+  try {
+    await cache.put(request, res);
+  } catch {
+    await Promise.all([
+      trim(IMAGES, Math.floor(IMAGE_CAP / 2), Math.floor(IMAGE_BYTE_CAP / 2), 500).catch(() => {}),
+      trim(API, Math.floor(API_CAP / 2), 0, 500).catch(() => {}),
+    ]);
+    await cache.put(request, retry); // throws to caller if still full
+  }
+}
+
 /* Guarded cache write in waitUntil: a quota/put failure can never reject
  * or delay the response being served. `res` must be a clone the caller
  * does not need. */
-function cachePut(e, cacheName, request, res, cap, byteCap = 0) {
-  if (!cacheable(res)) return;
+function cachePut(e, cacheName, request, res, cap, byteCap = 0, allowHtml = false) {
+  if (!cacheable(res, allowHtml)) return;
   e.waitUntil((async () => {
     try {
       const cache = await caches.open(cacheName);
-      await cache.put(request, res);
-    } catch { /* quota etc.: caching is optional */ }
+      if (cacheName === SHELL) await putWithQuotaRecovery(cache, request, res);
+      else await cache.put(request, res);
+    } catch { /* quota etc.: caching is optional (shell already retried) */ }
     await scheduleTrim(cacheName, cap, byteCap);
   })());
 }
@@ -188,7 +233,11 @@ function imageSWR(e, url) {
     const hit = await cache.match(request).catch(() => null);
     const refresh = fetchImage(request, url)
       .then((res) => {
-        if (cacheable(res) && !imageUnchanged(hit, res)) {
+        if (res.status === 404 || res.status === 410) {
+          // Deleted upstream: evict so the stale copy is not served
+          // forever by SWR.
+          e.waitUntil(cache.delete(request).catch(() => false));
+        } else if (cacheable(res) && !imageUnchanged(hit, res)) {
           cachePut(e, IMAGES, request, res.clone(), IMAGE_CAP, IMAGE_BYTE_CAP);
         }
         return res;
@@ -237,10 +286,9 @@ self.addEventListener('fetch', (e) => {
   if (request.mode === 'navigate') {
     e.respondWith((async () => {
       const isShellPath = sameOrigin && (url.pathname === '/' || url.pathname === '/index.html');
-      const network = fetch(request).then((res) => {
-        const isHtml = (res.headers.get('content-type') || '').includes('text/html');
-        if (isShellPath && isHtml && cacheable(res)) {
-          cachePut(e, SHELL, '/index.html', res.clone(), 0);
+      const network = fetch(request).then(async (res) => {
+        if (isShellPath && await isShellDocument(res.clone())) {
+          cachePut(e, SHELL, '/index.html', res.clone(), 0, 0, true);
         }
         return res;
       });

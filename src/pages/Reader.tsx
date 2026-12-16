@@ -11,7 +11,7 @@ import { loadProgress, loadSettings, loadKeyBindings, resolveProgress, safeSet, 
 import useTheme from 'hooks/useTheme';
 
 type LoadState = { status: 'loading' } | { status: 'notfound' } | { status: 'error' }
-  | { status: 'ready'; metadata: Metadata; chapters: Chapter[]; pages: Page[] };
+  | { status: 'ready'; mangafile: string; chapterIndex: number; metadata: Metadata; chapters: Chapter[]; pages: Page[] };
 
 const reducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -114,7 +114,13 @@ export default function Reader() {
   pageRef.current = page;
 
   const chapterIndex = Number.isInteger(chapterParam) ? chapterParam - 1 : -1;
-  const ready = load.status === 'ready' ? load : null;
+  // Ready state is tagged with the route it was loaded for: after a
+  // chapter/title navigation the previous chapter's data must never be
+  // derived against the new params (progress, announce, page render)
+  // in the render before the load effect runs.
+  const ready = load.status === 'ready' && load.mangafile === mangafile && load.chapterIndex === chapterIndex
+    ? load : null;
+  const staleReady = load.status === 'ready' && !ready;
   const isManga = (ready?.metadata.type || 'manga') === 'manga';
   const mode = isManga ? settings.readerMode : ReaderMode.longStrip;
   const sizing = isManga ? settings.imageSizing : ImageSizing.original;
@@ -138,6 +144,7 @@ export default function Reader() {
     window.clearTimeout(settleQuietTimer.current);
     window.clearTimeout(settleMaxTimer.current);
     navToken.current += 1;
+    prevChapterToken.current += 1; // a load supersedes any pending prev-chapter lookup
     positioned.current = false; settled.current = false; setIsSettled(false); moved.current = false;
     userScrolled.current = false; loadedSet.current = new Set();
     setLoad({ status: 'loading' });
@@ -151,7 +158,7 @@ export default function Reader() {
         pageRef.current = start;
         startPage.current = start;
         setPage(start);
-        setLoad({ status: 'ready', metadata, chapters, pages });
+        setLoad({ status: 'ready', mangafile, chapterIndex, metadata, chapters, pages });
         // Correct an out-of-range page URL in place (no history entry).
         if (pageParam !== start + 1) {
           navigate(`/read/${mangafile}/${chapterIndex + 1}/${start + 1}`, { replace: true });
@@ -223,7 +230,11 @@ export default function Reader() {
     if (ready.pages.length === 0) { settleNow(); return; } // zero-page: immediate
     spyQuietUntil.current = Date.now() + 2600;
     programmaticScrollUntil.current = Date.now() + 300; // ignore restoration scroll
-    const t = window.setTimeout(() => scrollToPage(pageRef.current), 50);
+    const t = window.setTimeout(() => {
+      // Keyboard/scrollbar input during the settle window wins: never
+      // yank the scroll back to the deep-link target.
+      if (!userScrolled.current && !settled.current) scrollToPage(pageRef.current);
+    }, 50);
     settleMaxTimer.current = window.setTimeout(() => {
       if (!userScrolled.current) scrollToPage(pageRef.current);
       settleNow({ recompute: userScrolled.current });
@@ -248,14 +259,42 @@ export default function Reader() {
     // Direct user input during a programmatic-scroll window still
     // counts as a user scroll (the scroll event itself is suppressed
     // by timestamp, so record it from the input events).
-    const onUserInput = () => { userScrolled.current = true; settleNow({ recompute: true }); };
+    const onUserInput = (e: Event) => {
+      // Ctrl+wheel is pinch-zoom, multi-touch is pinch, and input aimed
+      // at the menu/dialog/listbox is not page scrolling — none of
+      // those may settle (and recompute the page) under the user.
+      if (e instanceof WheelEvent && e.ctrlKey) return;
+      if (e instanceof TouchEvent && e.touches.length > 1) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest('#reader-menu, .menuWrapper, [role="dialog"], [role="listbox"]')) return;
+      userScrolled.current = true; settleNow({ recompute: true });
+    };
+    const onKeyScroll = (e: KeyboardEvent) => {
+      // Keyboard scrolling (no wheel/touchmove fires): settle as user
+      // input. Arrows are page-turn shortcuts handled elsewhere.
+      if (!['PageDown', 'PageUp', 'Home', 'End', ' '].includes(e.key)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (e.key === ' ' && t?.closest(INTERACTIVE)) return; // space activates the control, not a scroll
+      onUserInput(e);
+    };
+    const onScrollbarPointer = (e: PointerEvent) => {
+      // Pointer down in the scrollbar gutter (outside the client area)
+      // is a scrollbar drag: user input even before any scroll event.
+      if (e.clientX > document.documentElement.clientWidth) onUserInput(e);
+    };
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('wheel', onUserInput, { passive: true });
     window.addEventListener('touchmove', onUserInput, { passive: true });
+    window.addEventListener('keydown', onKeyScroll);
+    window.addEventListener('pointerdown', onScrollbarPointer, { passive: true });
     return () => {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('wheel', onUserInput);
       window.removeEventListener('touchmove', onUserInput);
+      window.removeEventListener('keydown', onKeyScroll);
+      window.removeEventListener('pointerdown', onScrollbarPointer);
     };
   }, [ready, settleNow]);
 
@@ -420,6 +459,7 @@ export default function Reader() {
       navigate(`/read/${mangafile}/${chapterIndex + 1}/${target + 1}`, { replace: true });
     }
     if (target !== pageRef.current) {
+      prevChapterToken.current += 1;
       invalidateSync();
       cancelSettle();
       pageRef.current = target;
@@ -436,6 +476,7 @@ export default function Reader() {
   }, [pageParam, ready, isSettled, mode, scrollToPage, navigate, mangafile, chapterIndex, invalidateSync, cancelSettle]);
 
   const goChapter = useCallback((index: number, targetPage = 1) => {
+    prevChapterToken.current += 1; // explicit nav supersedes pending prev-chapter lookup
     invalidateSync();
     cancelSettle();
     navigate(`/read/${mangafile}/${index + 1}/${targetPage}`);
@@ -443,6 +484,7 @@ export default function Reader() {
 
   const updatePage = useCallback((next: number, scroll = true) => {
     if (!ready || next < 0 || next >= ready.pages.length) return;
+    prevChapterToken.current += 1;
     invalidateSync();
     cancelSettle();
     moved.current = next !== startPage.current;
@@ -511,7 +553,7 @@ export default function Reader() {
     const preload = (src: string) => { const img = new Image(); img.src = src; };
     if (mode === ReaderMode.singlePage) {
       [page + 1, page - 1].forEach((i) => {
-        if (ready.pages[i]) preload(pageImageUrl(mangafile, ready.chapters[chapterIndex].name, ready.pages[i].name));
+        if (ready.pages[i] && ready.chapters[chapterIndex]) preload(pageImageUrl(mangafile, ready.chapters[chapterIndex].name, ready.pages[i].name));
       });
     }
     if (page >= ready.pages.length - 3 && chapterIndex + 1 < ready.chapters.length) {
@@ -604,7 +646,7 @@ export default function Reader() {
         updatePage={(n) => updatePage(n)}
       />
       <div className={`mangaimage-container ${mode === ReaderMode.longStrip ? 'is-strip' : 'is-single'}`}
-        aria-busy={load.status === 'loading'} key={chapterIndex}
+        aria-busy={load.status === 'loading' || staleReady} key={chapterIndex}
         onMouseDown={(e) => {
           if (e.button !== 0) return;
           mouseStart.current = { x: e.clientX, y: e.clientY, t: Date.now() };
@@ -647,7 +689,7 @@ export default function Reader() {
             turn(e.changedTouches[0].clientX);
           }
         }}>
-        {load.status === 'loading' && (
+        {(load.status === 'loading' || staleReady) && (
           <div className="flex w-full flex-col items-center gap-4 p-6" role="status" aria-label="Loading chapter">
             <div className="skeleton aspect-[2/3] w-[min(92vw,34rem)]" />
             <p className="subtitle">Loading chapter…</p>
@@ -658,7 +700,7 @@ export default function Reader() {
           if (mode === ReaderMode.singlePage && ind !== page) return null;
           return (
             <PageItem key={`${chapterIndex}-${p.name}`} index={ind} total={pages.length}
-              src={pageImageUrl(mangafile, chapters[chapterIndex].name, p.name)}
+              src={pageImageUrl(mangafile, chapters[chapterIndex]?.name ?? '', p.name)}
               mode={mode} sizingClass={sizingClass} dir={dir}
               eager={Math.abs(ind - page) <= 1} ratio={firstRatio}
               registerRef={registerRef} onLoaded={onPageLoaded} onFailed={onPageFailed} />
